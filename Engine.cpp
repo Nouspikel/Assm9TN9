@@ -1156,11 +1156,11 @@ int CEngine::Ifs(STR label, STR cmd, STR* pLine)
 //--------------------------------------------------------
 int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 {	
-	CLabel*pLabel, *pMbr;
 	CType* pType=(CType*)payload;
 	int	size=0,total;
 	char quote[]=".";
 	STR init=*pLine;
+	CLabel* pLabel;
 
 	if(!m_pLabel)											// inside structure/union ?
 	{														// no							
@@ -1217,9 +1217,10 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 		
 		if(**pLine=='[')									// array declaration
 		{
-			FindSeps(&init," \t");							// find initialization string (if any)
-			SkipSeps(&init," \t");
-			total=InitArray(pLine,pLabel,1,1);	// calculate array size
+			DeclareArray(pLabel,pType,pType->m_Size,pLine);
+//			FindSeps(&init," \t");							// find initialization string (if any)
+//			SkipSeps(&init," \t");
+//			total=InitArray(pLine,pLabel,1,1);	// calculate array size
 		}
 		else												// non-array data
 		{
@@ -1304,17 +1305,10 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray)
 	{
 		switch(**pLine)
 		{
-		case '{':											// new clump
-			SkipSeps(pLine,"{ \t");							// skip { and any whitespace
-			break;
-		case '}':											// end of clump
-			SkipSeps(pLine,"} \t");							// skip } and any whitespace
-			if(inarray)
-			{
-				if(count<inarray)
-					;										// error: not enough initialization data inside { }
-				return count;								// stop here if we're in an array
-			}												// otherwise, just ignore the }								
+		case '}':											// end of array initialization
+			if(inarray) return count;
+			(**pLine)++;									// skip the }
+			g_Log.Error("Data initialization: Unexpected } sign",ERR_WARNING); // should not happen outside arrays
 			break;			
 		case '"':											// quoted string
 		case '\'':
@@ -1345,6 +1339,8 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray)
 			SkipSeps(pLine,",\t");							// skip whitespaces, default: will catch numeric value
 			break;
 		case '\n':											// no more initialization
+			if(inarray)
+				g_Log.Error("Array initialization: missing } sign",ERR_WARNING); 
 			(*pLine)++;										// skip linebreak
 		case 0:												// pad rest of variable with zeros
 			count+=i;
@@ -1362,7 +1358,7 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray)
 		default:
 			if(grain==1)
 			{
-				val=EvalExpression(pLine,2,2);			// grab byte
+				val=EvalExpression(pLine,2,2);				// grab byte
 				if(val.Flags&VF_REF)	
 					g_Symbols.FixRef();						// in case it's a REF
 				g_Output.EncodeByte(val.Value&0xFF,(val.Value&VF_SEGMASK)>>16);	// encode it
@@ -1371,7 +1367,7 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray)
 			}
 			else
 			{
-				val=EvalExpression(pLine,4,4);			// grab word
+				val=EvalExpression(pLine,4,4);				// grab word
 				if(val.Flags&VF_REF)	
 					g_Symbols.FixRef();						// in case it's a REF
 				g_Output.EncodeWord(val.Value&0xFFFF,(val.Value&VF_SEGMASK)>>16);	// encode it
@@ -1386,45 +1382,54 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray)
 }
 
 //--------------------------------------------------------
-// Handle array initialization
+// Handle array declaration
+//
+// Syntax: DATA[w][x][y][z]  max 4 dimensions, only the last can be empty (calculated from initialisation)
 //--------------------------------------------------------
-int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine, STR* pInit)
+int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine)
 {
-	int elements,count,dimensions,braces,last,endbrace;
-	STR old;
+	int elements,count,dimensions,last,endbrace;
 
-	// count [
-	// grab number, store in Dim[level]
-	// skip ] (complain if absent). Loop
-	// 
-	// when no more [ start at level 1
-	// count {
-	// parse init string, stopping at }, return size
-	// calculate number of elements, check against Dim[level], if 0 set it
-	// keep parsing, if } increase level, if { continue loop, complain if no , 
-	// pad with zeros if total size does not match
+	for (dimensions=0;dimensions<4;dimensions++)			// init all dimensions as 0
+		pLabel->m_Dim[dimensions]=0;
 
-	// 
-
-	if(**pLine==0) return 0;
-
-	for(dimensions=0;(dimensions<4)&&(**pLine);dimensions++)		// in case of multidimensional array
+	for(last=0,dimensions=0;(dimensions<4)&&(**pLine);dimensions++)	// in case of multidimensional array
 	{
-		(*pLine)++;											// skip [
-		SkipSeps(pLine," \t");								// skip whitespaces
-		elements=GetNumber(pLine,4).Value;					// get # of elements
-		pLabel->m_Dim[dimensions]=elements;					// memorize it
-		if(**pLine!=']')
-			g_Log.Error("Missing ] in array declaration",ERR_WARNING);
-		else
+		if(**pLine=='[')									// new dimension
 		{
-			(*pLine)++;										// skip ]
-			SkipSeps(pLine," \t");							// and whitespace
+			(*pLine)++;										// skip [
+			SkipSeps(pLine," \t");							// skip whitespaces
+
+			if(**pLine==']')								// number of elements not provided []
+			{
+				pLabel->m_Dim[dimensions]=-1;				// flag for "not declared"
+				(*pLine)++;									// skip ]
+				SkipSeps(pLine," \t");						// and whitespace
+				if(**pLine=='[')							// make sure no more [
+					g_Log.Error("Array declaration: only last dimension can be empty",ERR_ENDLINE);
+				break;
+			}
+			
+			elements=GetNumber(pLine,4).Value;				// get # of elements
+			pLabel->m_Dim[dimensions]=elements;				// memorize it
+			if(**pLine!=']')
+				g_Log.Error("Missing ] in array declaration",ERR_WARNING);
+			else
+			{
+				(*pLine)++;									// skip ]
+				SkipSeps(pLine," \t");						// and whitespace
+			}
+		}
+		else												// initialisation string reached
+		{
+			last=dimensions;
+			break;
 		}
 	}
+
 	if(**pLine=='[')
 		g_Log.Error("Maximum number of dimensions is 4",ERR_ENDLINE);
-
+/*
 	SkipSeps(pLine," \t");								// skip whitespaces
 	for(braces=0,old=*pLine;(**pLine=='{')&&(braces<=dimensions);braces++)	// skip as many { as levels
 	{
@@ -1437,39 +1442,67 @@ int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine, S
 		*pLine=old+1;										// skip first { 
 	else
 		*pLine=old;											// first { is implicit
-
+*/
 	count=InitArray(pLine,pLabel,endbrace,last);
 	return count;
 }
 
 
+//--------------------------------------------------------
+// Handle array initialisation 
+//
+// Syntax: DATA[w][x][y][z]  {value,value,value}...
+//--------------------------------------------------------
 int CEngine::InitArray(STR* pLine, CLabel* pLabel, int endbrace, int dimension)
 {
-	int count,total,comma,maxsize,grain;
+	int count,total,grain,dim,elements;
 
-	if(**pLine=='{')
-	{
+	if(**pLine!='{')										// make sure it start with {
+		g_Log.Error("Array initialisation: missing { sign",ERR_ENDLINE);
+	else
 		(*pLine)++;											// skip the {
-		SkipSeps(pLine," \t");								// and whitespaces
-		count=InitArray(pLine,pLabel,1,dimension-1);					// recursive parse with mandatory } 
-	}
-//	else
-//		count=InitData(pLine,pLabel,1);						// get init data up to first } or end of line
-	
-	grain=pLabel->m_pType->m_Size;
-	if(pLabel->m_Dim[dimension]==0)							// array size still undefined
+	SkipSeps(pLine," \t");									// skip whitespaces
+
+	grain=pLabel->m_pType->m_Size;							// get size of one element
+	count=InitData(pLabel->m_pType,grain,pLine,1);			// get init data up to end of line
+
+	for(elements=1,dim=0;dim<4;dim++)						// calculate total number of elements
 	{
-		maxsize=count;										// this will be the size
-		pLabel->m_Dim[dimension]=(count+grain-1)/grain;		// number of elements in this dimension
+		if(pLabel->m_Dim[dim]==0) break;					// no more dimensions
+		if(pLabel->m_Dim[dim]>0) 							
+			elements*=pLabel->m_Dim[dim];					// number of elements so far 
+		else												// number of elements undefined in last dimension
+		{
+			pLabel->m_Dim[dim]=(count+elements-1)/elements;	// number of elements in last dimension (rounded up if needed)
+			elements*=pLabel->m_Dim[dim];					// update total
+		}
+	}
+
+	pLabel->m_Size=elements*grain;							// update total label size
+
+	if(**pLine!='}')										// make sure it ends with }
+		g_Log.Error("Array initialisation: missing } sign",ERR_WARNING);
+	else
+		(*pLine)++;											// skip the }
+
+	if(g_Symbols.Pass==1)									// first pass
+	{														// count {} pairs, update PC
+		while(**pLine)										// process rest of initialisation
+		{
+			SkipSeps(pLine," \t");							// skip whitespaces
+															// TODO
+		}
 	}
 	else
-		maxsize=pLabel->m_Dim[dimension]*grain;				// number of elements is fixed already
+	{
+		//pass 2: call InitData for each {} pair
+	}
 
-	while(**pLine)
+/*	while(**pLine)
 	{
 		if(count<maxsize)									// check size
-			g_Log.Error("Initialization data smaller than array size",ERR_MISCODE);
-		if((count>maxsize)&&endbrace)
+			g_Log.Error("Initialization data smaller than array size",ERR_WARNING);
+		if(count>maxsize)
 			g_Log.Error("Initialization data exceeds array size",ERR_MISCODE);
 
 		pLabel->m_Size+=count;								// update total label size
@@ -1502,7 +1535,7 @@ int CEngine::InitArray(STR* pLine, CLabel* pLabel, int endbrace, int dimension)
 			endbrace=0;
 		}
 		count=InitData(pLabel->m_pType,grain,pLine,1);		// get init data up to first } or end of line
-	}
+	}*/
 	return total;
 }
 
@@ -2023,3 +2056,6 @@ int CEngine::Enum(STR label, STR cmd, STR* pLine)
 
 	return 0;
 }
+
+
+// TODO: array declaration

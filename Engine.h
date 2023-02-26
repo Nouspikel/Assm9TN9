@@ -43,7 +43,7 @@ public:
 	int Ifs(STR label, STR keyword, STR* pLine);
 
 	int DeclareData(STR label, STR opcode,PTR payload, STR* pLine);		// data declaration
-	int DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine, STR* pInit);
+	int DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine);
 	int InitData(CType* pType, int grain, STR* pLine, int inarray=0);		// data initialization on declaration line
 	int InitArray(STR* pLine, CLabel* pLabel, int endbrace, int dimension);
 
