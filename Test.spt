@@ -1,0 +1,5 @@
+ASSM "Test.s" "Test.o" "Test.log"
+*CMD C:/TI994a/As99/As99.exe Test.s -ti -o Test.o2
+
+COMP "Test.o" "Test.o2" TAGS 0123456789ABCIMNPSTVWXYZ
+COMP "Test.log" "Test.log2" TEXT

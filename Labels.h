@@ -1,0 +1,120 @@
+class CLabel;				// forward declaration needed by CType
+
+class CValue
+{
+public:
+	int	Value;				// the value itself
+	int Flags;				// associated characteristics (segment, reloc, REF, etc)
+
+	CValue();				// default constructor
+};
+
+class CSegment
+{
+public:
+	int m_OldByte;
+	STR m_Name;				// segment name
+	int m_Size;				// size in bytes
+	int m_PC;				// current offset
+	int m_Flags;			// segment type: code vs data, ROMable, etc
+	int m_Number;			// internal number for output file
+	CSegment* m_pDataseg;	// associated data segment (for code segments)
+
+	CSegment();				// default constructor
+	CSegment(STR name);		// constructuor with name
+	CSegment(STR name, int flags);	// constructor with name and flags
+	CSegment(STR name, int flags, int number);	// constructor with name, flags and segment number
+};
+
+
+class CChain
+{
+public:
+	static CChain* Add(CLabel* pLab, CChain* Ptr, int where);
+	CLabel* Find(STR name);
+	CChain* Add(CLabel* pLab, int where);
+	CChain(CLabel* pLab, CChain* pNxt=NULL);
+	CChain();
+
+	CChain *m_pNext;
+	CLabel *m_pLabel;
+};
+
+
+class CType
+{
+public:
+	STR m_Name;				// type name
+	int m_Size;				// size in bytes (0 = variable)
+	int m_Align;			// aligments (1,2,4...)
+	int m_Demand;			// flags that must be set for type matching
+	int m_Forbid;			// flags not accepted for type matching
+	int m_Allow;			// flags accepted for type matching (warning if mismatch)
+	short m_Dim[4];			// dimensions
+	int m_Dimensions;		// for arrays
+	CChain* m_pMembers;		// for structures and unions: list of member variables
+
+	CType();				// default constuctor
+	CType(STR name);
+	CType(STR name, int size, int align, int demand=0, int forbid=0, int allow=0);
+	~CType();				// destructor
+	CType* Create(CType* pSource);	// copy from another type
+};
+
+class CCalltype
+{
+public:
+	STR m_Name;				// type name
+	CChain* m_pPrologs;		// list of prolog macros
+	CChain* m_pEpilogs;		// list of epilog macros
+	CChain* m_pCallers;		// list of caller macros
+
+	CCalltype();			// constructors
+	CCalltype(STR name);
+	~CCalltype();			// destructor
+};
+
+
+class CLabel
+{
+public:
+	STR m_Name;				// label name
+	int m_Value;			// value
+	CType* m_pType;			// ptr to type
+	CSegment* m_pSegment;		// segment it belongs to
+	int m_Flags;			// array, structure, union,...
+	int m_Size;				// total size
+	short m_Dim[4];			// dimensions	
+	CChain* m_pMembers;		// for structures and unions: list of member variables
+
+	CLabel();				// default constructor
+	CLabel(STR name, CType* pType, CSegment* pSegment=NULL); // constructor with name and type
+	CLabel(STR name, int value, CSegment* pSegment=NULL);	// contructutor with name, value and segment
+	virtual ~CLabel();		// destructor
+	void Create(STR name, CType* pType, int size, int flags, CSegment* pSegment=NULL);
+};
+
+
+class CProc : public CLabel
+{
+public:
+	CProc(STR name, int type, int value);
+	int	m_Uses;				// writable registers
+};
+
+class CClass: public CLabel
+{
+public:
+	CClass(STR name);
+	CClass();
+
+	STR m_Name;
+	CClass *m_pBaseClass;
+	int m_Flags;
+	int m_Heritance;
+	CChain* m_Implements;
+	CChain* m_Friends;
+		CChain* m_pMembers;
+};
+
+

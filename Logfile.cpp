@@ -1,0 +1,125 @@
+#include <iostream.h>
+#include <stdio.h>
+#include <fstream.h>
+#include <string.h>
+#include "Defines.h"
+#include "Trees.h"
+#include "Labels.h"
+#include "Class.h"
+#include "Source.h"
+#include "Parser.h"
+#include "Macros.h"
+#include "Symbols.h"
+#include "Logfile.h"
+
+extern CSymbols g_Symbols;
+
+//////////////////////////////////////////////////////////
+// CLogfile class. Handles the log file
+//////////////////////////////////////////////////////////
+//--------------------------------------------------------
+// Default constructor
+//--------------------------------------------------------
+CLogfile::CLogfile()
+{
+	m_ErrLevel=ERR_ENDLINE;
+	m_WarnLevel=ERR_BENIGN;
+}
+
+//--------------------------------------------------------
+// Constructor, with file name
+//--------------------------------------------------------
+CLogfile::CLogfile(char* filename)
+{
+	m_ErrLevel=ERR_ENDLINE;
+	m_WarnLevel=ERR_BENIGN;
+
+	if((m_File)&&(m_File.is_open())) m_File.close();
+
+	m_File.open(filename,ios::out);
+	if(!m_File)
+	{
+		cout << "Cannot open log file:" << filename << "\n";
+		return;
+	}
+}
+
+
+//--------------------------------------------------------
+// Opens the file (if created with default constructor)
+//--------------------------------------------------------
+int CLogfile::Open(char* filename,int append)
+{
+	if((m_File)&&(m_File.is_open())) m_File.close();
+
+	if(append)
+		m_File.open(filename,ios::app);						// open in append mode
+	else
+		m_File.open(filename,ios::out);						// open afresh
+
+	if(!m_File)
+	{
+		cout << "Cannot open log file:" << filename << "\n";
+		return 1;
+	}
+	return 0;
+}
+
+//--------------------------------------------------------
+// Issues error message
+//--------------------------------------------------------
+void CLogfile::Error(STR message, int level)
+{
+	char buffer[80];
+
+	if(level>m_WarnLevel)
+	{
+		if(level>m_ErrLevel)								// announce either error or warning
+			m_File.write("Error: ",7);
+		else
+			m_File.write("Warning: ",9);
+		m_File.write(message,strlen(message));				// error message
+
+		if(g_Symbols.pSource)
+		{
+			m_File.write("\nIn file '",10);						// position in file
+			m_File.write(g_Symbols.pSource->m_Filename,strlen(g_Symbols.pSource->m_Filename));	// file name
+			m_File.write("' line",6);
+			sprintf(buffer," %d ",g_Symbols.pSource->m_LineNb);	// encode line number
+			m_File.write(buffer,strlen(buffer));
+		}
+
+		if(g_Symbols.pCurMacro)								// if inside a macro
+		{
+			m_File.write(" in macro '",11);
+			m_File.write(g_Symbols.pCurMacro->m_Name,strlen(g_Symbols.pCurMacro->m_Name)); // macro name
+			m_File.write("' line",6);
+			sprintf(buffer," %d",g_Symbols.pCurMacro->m_LineNb);
+			m_File.write(buffer,strlen(buffer));			// macro body line
+		}
+
+		m_File.put('\n');
+		cout << message << "\n";
+
+		if(g_Symbols.CurLine)
+		{
+			m_File.write(g_Symbols.CurLine,strlen(g_Symbols.CurLine));	// the offending line
+			m_File.put('\n');
+			m_File.put('\n');
+			cout << g_Symbols.CurLine << "\n\n";
+		}
+	}
+
+	if(level>m_ErrLevel)
+		throw level;
+}
+
+//--------------------------------------------------------
+// Issues comment
+//--------------------------------------------------------
+void CLogfile::Comment(STR message)
+{
+		m_File.write(message,strlen(message));				// error message
+		m_File.put('\n');
+		cout << message << "\n";
+}

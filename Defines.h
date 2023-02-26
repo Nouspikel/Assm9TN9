@@ -1,0 +1,85 @@
+#define NULL 0
+#define TREE_ROOT 1
+#define PTR int*
+#define STR char*
+#define max(a, b)  (((a) > (b)) ? (a) : (b)) 
+#define min(a, b)  (((a) < (b)) ? (a) : (b))
+
+// Data type flags
+#define TF_TEXT 1
+#define TF_NUM 2
+#define TF_SIGNED 4
+
+// Label flags
+#define LF_DEF 1
+#define LF_REF 2
+#define LF_SREF 4
+#define LF_BL 8
+#define LF_BLWP	16
+#define LF_CONST 32
+
+// object-oriented label flags
+#define LF_PUBLIC 64
+#define LF_PROTECTED 128	
+#define LF_PRIVATE 256
+#define LF_ABSTRACT 512
+#define LF_FINAL 1024
+#define LF_CLASS 2048
+#define LF_INTERFACE 4096
+
+// Value flags
+#define VF_CONST 0x80000000
+#define VF_REF 0x40000000
+#define VF_RELOC 0x20000000
+#define VF_SEGMASK 0x0000007F
+
+// Segment flags
+#define SF_PSEG 1
+#define SF_CSEG 2
+#define SF_DSEG 3
+#define SF_AORG 0
+
+// Segment numbers
+#define SN_NONE 0x7D
+#define SN_AORG 0x7E
+#define SN_PSEG 0x7F
+#define SN_DATA 0
+#define SN_BLANK 1
+
+// Command flags
+#define CF_VAR 0x0001
+#define CF_CTE 0x0002
+#define CF_CONST 0x0004
+#define CF_FINAL 0x0004
+#define CF_PARAM 0x0008
+#define CF_PUBLIC 0x0010
+#define CF_PROTECTED 0x0020
+#define CF_PRIVATE 0x0040
+#define CF_ABSTRACT 0x0080
+#define CF_STATIC 0x0100
+#define CF_VAR1 0x0200
+#define CF_CTE1 0x0400
+#define CF_CONST1 0x0800
+#define CF_FINAL1 0x0800
+#define CF_PARAM1 0x1000
+#define CF_PUBLIC1 0x2000
+#define CF_PRIVATE1 0x4000
+#define CF_PROTECTED1 0x8000
+#define CF_ABSTRACT1 0x10000
+#define CF_STATIC1 0x20000
+#define CF_ALL 0x3FFFF
+
+
+// Error levels
+#define ERR_FATAL 7
+#define ERR_CRITICAL 6
+#define ERR_ENDLINE 5
+#define ERR_MISCODE 4
+#define ERR_WARNING 3
+#define ERR_BENIGN 2
+#define ERR_COMMENT 1
+
+
+
+
+

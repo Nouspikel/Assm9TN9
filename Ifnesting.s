@@ -1,0 +1,21 @@
+ IF 0
+	IF 0
+	 ABS	R0
+	ELSEIF 0
+	 ABS R1
+	ELSE
+	 ABS R2
+	ENDIF
+ ELSE
+	IF 1
+	 ABS R3		true
+	ELSEIF 1
+	 ABS R4
+	ELSE
+	 ABS R5
+	ENDIF
+ ENDIF
+
+	ABS R3	crosscheck
+
+	END

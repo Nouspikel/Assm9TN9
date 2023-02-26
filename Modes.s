@@ -1,0 +1,9 @@
+	ABS R1
+	ABS *R1
+	ABS *R1+
+	ABS @>1234(R1)
+	A	R1,R2
+	A	*R1,*R2
+	A	*R1+,*R2+
+	A	@>1234(R1),@>5678(R2)
+	END

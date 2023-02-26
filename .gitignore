@@ -1,0 +1,13 @@
+Debug/
+Release/
+Backup*
+*.ea5
+*.old
+*.o
+*.o2
+*.log
+*.log2
+*.exe
+Assm99.ncb2
+
+
