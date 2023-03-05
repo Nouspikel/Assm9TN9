@@ -45,7 +45,7 @@ CLabel::CLabel(STR name, CType* pType, CSegment* pSegment)
 {
 	m_Name=_strdup(name);									// save name and other info
 	m_pType=pType;
-	m_Size=1;
+	m_Size=0;
 	m_Value=0;
 	m_Flags=0;	
 	m_pMembers=NULL;

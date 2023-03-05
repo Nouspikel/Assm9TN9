@@ -114,7 +114,7 @@ public:
 	int m_Heritance;
 	CChain* m_Implements;
 	CChain* m_Friends;
-		CChain* m_pMembers;
+	CChain* m_pMembers;
 };
 
 

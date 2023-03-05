@@ -45,7 +45,7 @@ public:
 	int DeclareData(STR label, STR opcode,PTR payload, STR* pLine);		// data declaration
 	int DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine);
 	int InitData(CType* pType, int grain, STR* pLine, int inarray=0);		// data initialization on declaration line
-	int InitArray(STR* pLine, CLabel* pLabel, int endbrace, int dimension);
+	int InitArray(STR* pLine, CLabel* pLabel);
 
 	CLabel* MakeLabel(STR Name, CType* pType, STR scope);	// create label with a scope
 //	CLabel* FindLabel(STR Name, STR Context);				// find a label within a scope

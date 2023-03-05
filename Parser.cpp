@@ -164,7 +164,7 @@ CValue CParser::EvalTerm(STR* pLine, int digits)
 	}
 
 	else													// not a number
-		val=ResolveName(pLine,digits);								// try to resolve it as an alias or a label
+		val=ResolveName(pLine,digits);						// try to resolve it as an alias or a label
 
 
 	switch(unary)											// apply unary operator
