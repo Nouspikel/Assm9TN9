@@ -49,7 +49,7 @@ CEngine::CEngine()
 	m_Recursivity=10;
 	m_Depth=0;
 	
-	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,40);	// preset tree with legal commands
+	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,42);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
 }
 
 
@@ -651,7 +651,7 @@ int CEngine::Segment(STR label, STR cmd, STR* pLine)
 		g_Log.Error("Segment end assumed",ERR_WARNING);
 	g_Symbols.pCurSeg=pSegment;
 	
-	SkipSeps(pLine," \t");									// check for additional parameters
+	SkipSeps(pLine,", \t");									// check for additional parameters
 	if((**pLine=='"')||(**pLine=='\''))						// associated data segment name provided
 	{
 		Name=GrabString(pLine);								// grab quoted string	
@@ -674,7 +674,10 @@ int CEngine::Segment(STR label, STR cmd, STR* pLine)
 				pDseg=(CSegment*)pNode->payload;			// retrieve ptr
 				free(Name);									// we don't need this after all
 				if((pDseg->m_Flags&0x0F)!=SF_DSEG)			// make sure it's a DSEG
-					;										// warning: Associated data segment must be a DSEG
+				{
+					g_Log.Error("Associated data segment is not DSEG, ignored",ERR_WARNING);
+					pDseg=NULL;								// cancel it
+				}
 			}
 			pSegment->m_pDataseg=pDseg;						// ok, save it in code segment
 		}
@@ -797,7 +800,7 @@ int CEngine::Aorg(STR label, STR cmd, STR* pLine)
 }
 
 //--------------------------------------------------------
-// Procedure declaration	PROC PROCW
+// Procedure declaration	PROC PROCW								TODO implement calling type
 //--------------------------------------------------------
 int CEngine::Proc(STR label, STR cmd, STR* pLine)
 {
@@ -1168,6 +1171,7 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 		{
 			if(g_Symbols.Pass==1)							// only complain on pass 1
 				g_Log.Error("No label provided in data declaration",ERR_WARNING);
+			pLabel=new CLabel("",pType);					// create dummy label
 		}
 		else												// label provided
 		{
@@ -1218,9 +1222,6 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 		if(**pLine=='[')									// array declaration
 		{
 			DeclareArray(pLabel,pType,pType->m_Size,pLine);
-//			FindSeps(&init," \t");							// find initialization string (if any)
-//			SkipSeps(&init," \t");
-//			total=InitArray(pLine,pLabel,1,1);	// calculate array size
 		}
 		else												// non-array data
 		{
@@ -1284,11 +1285,16 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray)
 	CLabel* pLabel;
 	CChain* pLink;
 	int Dseg;
+	int indata=0;
 	
-	if((g_Symbols.pCurSeg->m_pDataseg)&&((m_Flags&0x0002)||((m_Flags&0x0001)&&((m_Flags&0x0004)==0))))			// are we in VAR ?
+	if((g_Symbols.pCurSeg->m_pDataseg)&&((m_Flags&CF_VAR1)||((m_Flags&CF_VAR)&&((m_Flags&CF_CTE1)==0))))			// are we in VAR ?
+	{
 		Dseg=g_Symbols.pCurSeg->m_pDataseg->m_Number;		// data segment to use
+		indata=1;											// flag to remember it
+	}
 	else
 		Dseg=g_Symbols.pCurSeg->m_Number;					// otherwise, use current code segment
+	g_Output.CheckPC(Dseg);									// in case we just changed segment or VAR state
 
 	if(pType->m_Size==0)									// variable type size
 	{
@@ -1305,6 +1311,9 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray)
 	{
 		switch(**pLine)
 		{
+/*		case '{':											// new clump
+			SkipSeps(pLine,"{ \t");							// skip { and any whitespace
+			break;*/
 		case '}':											// end of array initialization
 			if(inarray) return count;
 			(**pLine)++;									// skip the }
@@ -1325,12 +1334,12 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray)
 			if(quote[0]!='`')
 			{
 				for(j=0;j<n;j++,i--,old++,count++)			// for all characters in string
-					g_Output.EncodeByte(*old,Dseg);			// init them
+					g_Output.EncodeByte(*old,indata,Dseg);	// init them
 			}
 			else											// basic bias
 			{
 				for(j=0;j<n;j++,i--,old++,count++)			
-					g_Output.EncodeByte((*old)+0x60,Dseg);	// add basic bias
+					g_Output.EncodeByte((*old)+0x60,indata,Dseg);	// add basic bias
 			}
 			SkipSeps(pLine," \t");							// skip whitespaces
 			if(inarray) return count;						// force stop if we're in a text array
@@ -1347,12 +1356,12 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray)
 			if(grain==1)					
 			{
 				for(;i>0;i--)								// bytewise
-					g_Output.EncodeByte(0,Dseg);
+					g_Output.EncodeByte(0,indata);
 			}
 			else
 			{
 				for(;i>0;i-=2)								// wordwise
-					g_Output.EncodeWord(0,Dseg);
+					g_Output.EncodeWord(0,indata);
 			}
 			return count;									// and done
 		default:
@@ -1388,12 +1397,14 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray)
 //--------------------------------------------------------
 int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine)
 {
+
 	int elements,dimensions;
 
 	for (dimensions=0;dimensions<4;dimensions++)			// init all dimensions as 0
 		pLabel->m_Dim[dimensions]=0;
 
 	for(dimensions=0;(dimensions<4)&&(**pLine);dimensions++)	// in case of multidimensional array
+
 	{
 		if(**pLine=='[')									// new dimension
 		{
@@ -1407,6 +1418,7 @@ int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine)
 				SkipSeps(pLine," \t");						// and whitespace
 				if(**pLine=='[')							// make sure no more [
 					g_Log.Error("Array declaration: only last dimension can be empty",ERR_ENDLINE);
+
 				break;
 			}
 			
@@ -1419,6 +1431,7 @@ int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine)
 				(*pLine)++;									// skip ]
 				SkipSeps(pLine," \t");						// and whitespace
 			}
+
 		}
 		else break;												// initialisation string reached
 	}
@@ -1427,6 +1440,7 @@ int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine)
 		g_Log.Error("Maximum number of dimensions is 4",ERR_ENDLINE);
 
 	while(**pLine)											// use up all initialization (in case more arrays on same line)
+
 	{
 		InitArray(pLine,pLabel);							// initialize one array
 		if(**pLine==',')									// check if more arrays to init
@@ -1437,7 +1451,6 @@ int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine)
 				g_Log.Error("Array initialisation: missing { after , ",ERR_WARNING);
 		}
 	}
-	
 
 	return 0;
 }
@@ -1450,7 +1463,7 @@ int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine)
 //--------------------------------------------------------
 int CEngine::InitArray(STR* pLine, CLabel* pLabel)
 {
-	int count=0,grain,elements,dim,Dseg;
+	int count=0,grain,elements,dim,Dseg,indata=0;
 
 	if(**pLine!='{')										// make sure it starts with {
 		g_Log.Error("Array initialisation: missing { sign",ERR_ENDLINE);
@@ -1484,28 +1497,34 @@ int CEngine::InitArray(STR* pLine, CLabel* pLabel)
 				break;
 			}
 		}
+
 		pLabel->m_Size=elements*grain;						// update total array size
 	}
 
-
 	if(count>pLabel->m_Size)								// check if not too big
-		g_Log.Error("Array initialisation too big for array size",ERR_ENDLINE);
+	{
+		g_Log.Error("Array initialisation too big for array size",ERR_WARNING);
+	}
 	else if(count<pLabel->m_Size)							// pad with zeros if needed
 	{
 		if((g_Symbols.pCurSeg->m_pDataseg)&&((m_Flags&0x0002)||((m_Flags&0x0001)&&((m_Flags&0x0004)==0))))			// are we in VAR ?
+		{
 			Dseg=g_Symbols.pCurSeg->m_pDataseg->m_Number;	// data segment to use
+			indata=1;										// flag to remember it
+		}
 		else
 			Dseg=g_Symbols.pCurSeg->m_Number;				// otherwise, use current code segment
+		g_Output.CheckPC(Dseg);								// in case we just changed segment or VAR state
 	
 		if(grain==1)											
 		{
 			for(;count<pLabel->m_Size;count++)				// bytewise
-				g_Output.EncodeByte(0,Dseg);
+				g_Output.EncodeByte(0,indata);
 		}
 		else
 		{
 			for(;count<pLabel->m_Size;count+=2)				// wordwise
-				g_Output.EncodeWord(0,Dseg);
+				g_Output.EncodeWord(0,indata);
 		}
 	}
 
@@ -1683,49 +1702,10 @@ CValue CEngine::ResolveName(STR* pLine, int digits)
 
 }
 
-/*  TODO: commands for classes
-CLASS
-INTERFACE
-ABSTRACT
-FINAL
-PRIVATE
-PUBLIC 
-PROTECTED
-NEW
-DELETE
-IMPLEMENTS
-STATIC
-SUPER
-FORWARD
-VIRTUAL
-FRIEND
 
-Other commands
-NAMESPACE ?
-CONST
-MUTABLE
-ENUM (first,step,end1,end2...) Label1,label%,labelz,label%b
-CALL
-CALLTYPE
-	Subcommands: PROLOG, EPILOG, CALLER  Label ok, if none use non/RETURN/CALL
-  Flags: NEAR/FAR, GLOBAL/MEMBER/STATIC, VIRTUAL/FINAL, ADDRESS/REG/REGINC/INDEXED/OFFSET/INDIRECT/OBJECT/PTR, # of arguments?
-  Expand require macro. Flags to be used in conditionnal assembly, if needed.
-
-CClass members
-
-  m_Name string
-  m_BaseClass class ptr
-  m_Inherit: public, protected, private
-  m_Flags abstract, final, interface 
-  m_Implements list of class ptr
-  m_Friends list of names (friend procs)
-  m_pMembers list of labels (variables and procs)
-
-CProc members
-flags: public/private/protected, virtual, final, abstract, static, forward/defined 
-prolog, epilog, caller list of macro ptr with corresponding flags
-*/
-
+//--------------------------------------------------------
+// Class declaration	CLASS
+//--------------------------------------------------------
 int CEngine::Class(STR label, STR cmd, STR* pLine)
 {
 	// Syntax: Label CLASS PUBLIC/PRIVATE/PROTECTED Baseclass ABSTRACT FINAL IMPLEMENTS interface_list
@@ -1872,6 +1852,9 @@ int CEngine::Class(STR label, STR cmd, STR* pLine)
 	return 0;
 }
 
+//--------------------------------------------------------
+// Enumaration declaration	ENUM
+//--------------------------------------------------------
 int CEngine::Enum(STR label, STR cmd, STR* pLine)
 {
 	int start=0,step=1,stop[100];									// parameters for incrementation
@@ -1982,5 +1965,47 @@ int CEngine::Enum(STR label, STR cmd, STR* pLine)
 	return 0;
 }
 
-// TODO: put data initialization in data segment (not tag B)
-// TODO: data declaration with no label
+
+/*  TODO: commands for classes
+CLASS
+INTERFACE
+ABSTRACT
+FINAL
+PRIVATE
+PUBLIC 
+PROTECTED
+NEW
+DELETE
+IMPLEMENTS
+STATIC
+SUPER
+FORWARD
+VIRTUAL
+FRIEND
+
+Other commands
+NAMESPACE ?
+CONST
+MUTABLE
+ENUM (first,step,end1,end2...) Label1,label%,labelz,label%b
+
+CALL
+CALLTYPE
+Subcommands: PROLOG, EPILOG, CALLER  Label ok, if none use none/RETURN/CALL
+  Flags: NEAR/FAR, GLOBAL/MEMBER/STATIC, VIRTUAL/FINAL, ADDRESS/REG/REGINC/INDEXED/OFFSET/INDIRECT/OBJECT/PTR, # of arguments?
+  Expand require macro. Flags to be used in conditionnal assembly, if needed.Will need loops to pass parameters (issue MOV instructions)
+
+CClass members
+
+  m_Name string
+  m_BaseClass class ptr
+  m_Inherit: public, protected, private
+  m_Flags abstract, final, interface 
+  m_Implements list of class ptr
+  m_Friends list of names (friend procs)
+  m_pMembers list of labels (variables and procs)
+
+CProc members
+flags: public/private/protected, virtual, final, abstract, static, forward/defined 
+prolog, epilog, caller list of macro ptr with corresponding flags
+*/

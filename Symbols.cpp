@@ -82,7 +82,6 @@ void CSymbols::Init()
 	CurLine=NULL;
 	pCurMacro=NULL;
 	pSource=NULL;
-	SegNb=SN_PSEG;
 	m_LastAnon=0;
 }
 

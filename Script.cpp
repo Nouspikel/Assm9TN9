@@ -387,6 +387,9 @@ void CScript::CheckTags(ifstream* pFile1, ifstream* pFile2, STR tocheck, STR ski
 						val1=GetValue(pFile1,comp1);			// skip value
 						seg1=GetValue(pFile1,comp1)&0x7F;		// get segment number
 						if(segnb[seg1]>=0) break;				// this segment is present in file 2 
+						tag1=pFile1->get();						// get next tag
+						nbytes1++;
+						if(pFile1->eof()) break;
 						while(!strchr(stop,tag1))				// skip segment in file 1
 						{
 							line1+=SkipTag(tag1,pFile1,&comp1,&nbytes1,1);
@@ -430,12 +433,15 @@ void CScript::CheckTags(ifstream* pFile1, ifstream* pFile2, STR tocheck, STR ski
 				}
 				else if(tag2=='P')
 				{
-					while(tag2=='P')
+					while(tag2=='P') // todo
 					{
 						val2=GetValue(pFile2,comp2);			// skip value
 						seg2=GetValue(pFile2,comp2)&0x7F;		// get segment number
 						for(i=0;(i<129)&&(segnb[i]!=seg2);i++);	// see if this segment is in file 1
 						if(i<129) break;						// this segment is present in file 1 
+						tag2=pFile2->get();						// get next tag
+						nbytes2++;
+						if(pFile2->eof()) break;
 						while(!strchr(stop,tag2))				// skip segment in file 2
 						{
 							line2+=SkipTag(tag2,pFile2,&comp2,&nbytes2,2);

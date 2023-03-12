@@ -7,37 +7,38 @@
 class CSymbols
 {
 public:
-	int Pass;
-	void SetPass(int pass);
-	STR NextAnonym();
-	STR PrevAnonym();
-	int SegNb;
-	int m_LastAnon;
-	CMacro* pCurMacro;
-	CLabel* FindLabel(STR Name, int Scope=0);
-	STR ScopeLabel(STR name);
-	void FixRef();
-    CSTRtree Aliases;
-    CSTRtree Macros;
-    CSTRtree Labels;
-    CSTRtree Types;
-    CSTRtree Segments;
-
-	CSourcefile* pSource;
-    CSegment* pCurSeg;
-    CProc* pCurProc;
-	CClass* pCurClass;
-	STR CurLine;
+	int Pass;				// pass number
+	int SegNb;				// next segment number
+	int m_LastAnon;			// last anonymous label so far
+    CSTRtree Aliases;		// list of aliases
+    CSTRtree Macros;		// list of macros
+    CSTRtree Labels;		// list of labels
+    CSTRtree Types;			// list of types
+    CSTRtree Segments;		// list of segments
+	CSourcefile* pSource;	// source file
+    CSegment* pCurSeg;		// current segment
+    CProc* pCurProc;		// current procedure
+	CClass* pCurClass;		// current class
+	CMacro* pCurMacro;		// current macro
+	STR CurLine;			// buffer for current line
 
     CSymbols();
 	~CSymbols();
     void Init();
+	void SetPass(int pass);
+	STR NextAnonym();
+	STR PrevAnonym();
+	CLabel* FindLabel(STR Name, int Scope=0);
+	STR ScopeLabel(STR name);
+	void FixRef();
 	static void ResetPC(CAVLnode* pNode, int i);
  	static void ResetMacro(CAVLnode* pNode, int i);
 	static void DeleteLabel(CAVLnode* pNode, int i);
     static void DeleteType(CAVLnode* pNode, int i);
     static void DeleteSegment(CAVLnode* pNode, int i);
+
 protected:
+		CLabel*	m_pLastRef;	// last ref
+
 		STR _strcata(const STR str1, const STR str2);
-		CLabel*	m_pLastRef;
     };

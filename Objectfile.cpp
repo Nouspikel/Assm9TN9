@@ -27,6 +27,7 @@ CObjectfile::CObjectfile()
 	m_ModuleName=_strdup("");
 	m_AddCR=1;
 	m_RecLen=0;
+	m_OutsegNb=SN_NONE;
 }
 
 //--------------------------------------------------------
@@ -38,6 +39,7 @@ CObjectfile::CObjectfile(char* filename)
 	m_ModuleName=_strdup("");
 	m_AddCR=1;
 	m_RecLen=0;
+	m_OutsegNb=SN_NONE;
 
 	if((m_File)&&(m_File.is_open())) m_File.close();
 		
@@ -206,12 +208,20 @@ void CObjectfile::TreeInorder(CAVLnode *t, int tag)
 //--------------------------------------------------------
 // Encode a data word
 //--------------------------------------------------------
-void CObjectfile::EncodeWord(int value, int segment)
+void CObjectfile::EncodeWord(int value, int indata, int segment)
 {
-	if(g_Symbols.pCurSeg->m_PC&0x0001)						// uneven address/offset
-		EncodeByte(0,SN_NONE);								// encode last byte plus a zero byte	
+	if(indata==0)
+	{
+		if(g_Symbols.pCurSeg->m_PC&0x0001)					// uneven address/offset
+			EncodeByte(0,indata,SN_NONE);					// encode last byte plus a zero byte
+	}
+	else													// we're writing to data segment
+	{
+		if(g_Symbols.pCurSeg->m_pDataseg->m_PC&0x0001)		// uneven address/offset
+			EncodeByte(0,indata,SN_NONE);					// encode last byte plus a zero byte
+	}
 
-	if(g_Symbols.Pass>1)
+	if(g_Symbols.Pass>1)									// which segment is it relative to ?
 	{
 		switch(segment&VF_SEGMASK)
 		{
@@ -239,43 +249,69 @@ void CObjectfile::EncodeWord(int value, int segment)
 			break;
 		}
 	}
-	g_Symbols.pCurSeg->m_PC+=2;								// update counter
+
+	if(indata==0)
+		g_Symbols.pCurSeg->m_PC+=2;							// update counter
+	else
+		g_Symbols.pCurSeg->m_pDataseg->m_PC+=2;				// ditto in data segment
+
 }
 
 //--------------------------------------------------------
 // Encode a data byte
 //--------------------------------------------------------
-void CObjectfile::EncodeByte(short value, int segment)
+void CObjectfile::EncodeByte(short value, int indata, int segment)
 {
+	CSegment *pSeg;
+
+	if(indata)												// where are we writing ?
+		pSeg=g_Symbols.pCurSeg;								// code segment
+	else
+		pSeg=g_Symbols.pCurSeg->m_pDataseg;					// associated data segment
+	if(pSeg==NULL) return;
+
 	if(g_Symbols.Pass>1)
 	{
-		if((g_Symbols.pCurSeg->m_PC&0x0001)==0)				// even address/offset
+		if((pSeg->m_PC&0x0001)==0)							// even address/offset
 		{
-			g_Symbols.pCurSeg->m_OldByte=value;				// memorize this byte
-			g_Symbols.pCurSeg->m_PC++;						// increment PC	by 1
+			pSeg->m_OldByte=value;							// memorize this byte
+			pSeg->m_PC++;									// increment PC	by 1
 			m_OldSegment=segment;							// remember for later
 		}
 		else												// second byte
 		{
-			g_Symbols.pCurSeg->m_PC--;						// for EncodeWord()
-			EncodeWord((value&0x00FF)+((g_Symbols.pCurSeg->m_OldByte<<8)&0xFF00),m_OldSegment);	// output 2 bytes as a word
+			pSeg->m_PC--;									// for EncodeWord()
+			EncodeWord((value&0x00FF)+((pSeg->m_OldByte<<8)&0xFF00),m_OldSegment);	// output 2 bytes as a word
 			return;
 		}
 	}
 	else													// first pass
-		g_Symbols.pCurSeg->m_PC++;							// increment PC	by 1
+		pSeg->m_PC++;										// increment PC	by 1
 }
 
 
 //--------------------------------------------------------
+// Check whether PC must be re-issued
+//--------------------------------------------------------
+void CObjectfile::CheckPC(int segnum)
+{
+	if(g_Symbols.Pass<=1) return;							// not on first pass (we're not really writing)
+
+	if(m_OutsegNb!=segnum)									// are we already writing to this segment ?
+		EncodePC(segnum);									// no: we need to issue new PC value
+}
+
+//--------------------------------------------------------
 // Write current address to file
 //--------------------------------------------------------
-void CObjectfile::EncodePC()
+void CObjectfile::EncodePC(int segnum)
 {
 	if(g_Symbols.pCurSeg->m_PC&0x0001)						// uneven address/offset
 		EncodeByte(0,SN_NONE);								// encode last byte plus a zero byte	
 
-	switch(g_Symbols.pCurSeg->m_Number)
+	if(segnum==SN_NONE) segnum=g_Symbols.pCurSeg->m_Number;	// no segment number passed: used current one
+
+	switch(segnum)
 	{
 	case SN_NONE:											// no segment
 	case SN_AORG:											// absolute address
@@ -300,6 +336,8 @@ void CObjectfile::EncodePC()
 		OutputWord(g_Symbols.pCurSeg->m_Number);
 		break;
 	}
+
+	m_OutsegNb=segnum;										// remember where we're writing
 }
 
 //--------------------------------------------------------
@@ -434,7 +472,7 @@ void CObjectfile::NextRec(int bytes, int chars)
 	m_RecLen=0;												// start new record
 
 	if(chars==0)											// not a label, we're isuing code
-		EncodePC();											// start next record with address
+		EncodePC(m_OutsegNb);								// start next record with address in current segment
 }
 
 //--------------------------------------------------------
