@@ -60,11 +60,13 @@ void CSymbols::Init()
 	Types.insert(pType->m_Name,(PTR)pType);
 	pType=new CType("BYTE",1,1);
 	Types.insert(pType->m_Name,(PTR)pType);
-	pType=new CType("CHAR",1,1,TF_TEXT,TF_NUM);
+	pType=new CType("TEXT",1,1,TF_TEXT,TF_NUM);
 	Types.insert(pType->m_Name,(PTR)pType);
 	pType=new CType("WORD",2,2,TF_NUM,TF_SIGNED|TF_TEXT);
 	Types.insert(pType->m_Name,(PTR)pType);
 	pType=new CType("INT",2,2,TF_NUM|TF_SIGNED,TF_TEXT);
+	Types.insert(pType->m_Name,(PTR)pType);
+	pType=new CType("PROC",2,2);
 	Types.insert(pType->m_Name,(PTR)pType);
 
 	// Create default segments

@@ -210,8 +210,9 @@ void CObjectfile::TreeInorder(CAVLnode *t, int tag)
 //--------------------------------------------------------
 void CObjectfile::EncodeWord(int value, int indata, int segment)
 {
-	if(indata==0)
+	if((indata==0)||(g_Symbols.pCurSeg->m_pDataseg==NULL))
 	{
+		indata=0;
 		if(g_Symbols.pCurSeg->m_PC&0x0001)					// uneven address/offset
 			EncodeByte(0,indata,SN_NONE);					// encode last byte plus a zero byte
 	}
@@ -264,7 +265,7 @@ void CObjectfile::EncodeByte(short value, int indata, int segment)
 {
 	CSegment *pSeg;
 
-	if(indata)												// where are we writing ?
+	if(!indata)												// where are we writing ?
 		pSeg=g_Symbols.pCurSeg;								// code segment
 	else
 		pSeg=g_Symbols.pCurSeg->m_pDataseg;					// associated data segment
@@ -281,7 +282,7 @@ void CObjectfile::EncodeByte(short value, int indata, int segment)
 		else												// second byte
 		{
 			pSeg->m_PC--;									// for EncodeWord()
-			EncodeWord((value&0x00FF)+((pSeg->m_OldByte<<8)&0xFF00),m_OldSegment);	// output 2 bytes as a word
+			EncodeWord((value&0x00FF)+((pSeg->m_OldByte<<8)&0xFF00),indata,m_OldSegment);	// output 2 bytes as a word
 			return;
 		}
 	}
@@ -327,7 +328,10 @@ void CObjectfile::EncodePC(int segnum)
 	case SN_DATA:											// $DATA-relative	
 		NextRec(2);
 		OutputTag('S');
-		OutputWord(g_Symbols.pCurSeg->m_PC);
+		if(g_Symbols.pCurSeg->m_pDataseg)					// in associated data segment (VAR)
+			OutputWord(g_Symbols.pCurSeg->m_pDataseg->m_PC);
+		else												// in data segment itself
+			OutputWord(g_Symbols.pCurSeg->m_PC);
 		break;
 	default:												// all other segments
 		NextRec(4);

@@ -15,6 +15,7 @@ public:
     CSTRtree Labels;		// list of labels
     CSTRtree Types;			// list of types
     CSTRtree Segments;		// list of segments
+    CSTRtree Calltypes;		// list of calling types
 	CSourcefile* pSource;	// source file
     CSegment* pCurSeg;		// current segment
     CProc* pCurProc;		// current procedure

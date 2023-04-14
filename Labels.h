@@ -61,35 +61,21 @@ public:
 	CType* Create(CType* pSource);	// copy from another type
 };
 
-class CCalltype
-{
-public:
-	STR m_Name;				// type name
-	CChain* m_pPrologs;		// list of prolog macros
-	CChain* m_pEpilogs;		// list of epilog macros
-	CChain* m_pCallers;		// list of caller macros
-
-	CCalltype();			// constructors
-	CCalltype(STR name);
-	~CCalltype();			// destructor
-};
-
-
 class CLabel
 {
 public:
 	STR m_Name;				// label name
 	int m_Value;			// value
 	CType* m_pType;			// ptr to type
-	CSegment* m_pSegment;		// segment it belongs to
+	CSegment* m_pSegment;	// segment it belongs to
 	int m_Flags;			// array, structure, union,...
 	int m_Size;				// total size
 	short m_Dim[4];			// dimensions	
 	CChain* m_pMembers;		// for structures and unions: list of member variables
 
 	CLabel();				// default constructor
-	CLabel(STR name, CType* pType, CSegment* pSegment=NULL); // constructor with name and type
-	CLabel(STR name, int value, CSegment* pSegment=NULL);	// contructutor with name, value and segment
+	CLabel(STR name, CType* pType, CSegment* pSegment=NULL); // constructor with name, type and segment
+	CLabel(STR name, int value, CSegment* pSegment=NULL, CType* pType=NULL);	// contructutor with name, value, segment and type
 	virtual ~CLabel();		// destructor
 	void Create(STR name, CType* pType, int size, int flags, CSegment* pSegment=NULL);
 };
@@ -100,6 +86,7 @@ class CProc : public CLabel
 public:
 	CProc(STR name, int type, int value);
 	int	m_Uses;				// writable registers
+	void* m_pCalltype;		// calling type
 };
 
 class CClass: public CLabel

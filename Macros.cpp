@@ -82,6 +82,9 @@ Must be the last parameter in list: accumulates all extra arguments
 #include "Macros.h"
 
 extern CLogfile g_Log;
+///////////////////////////////////////////////////////////
+// CMacro class
+///////////////////////////////////////////////////////////
 //----------------------------------------------------------------------------------
 // Default constructor
 //----------------------------------------------------------------------------------
@@ -97,6 +100,7 @@ CMacro::CMacro()
 	}
 	m_Body=NULL;
 	m_Invocations=0;
+	m_pNext=NULL;
 }
 
 //----------------------------------------------------------------------------------
@@ -127,7 +131,7 @@ int CMacro::Declare(STR name, STR params)
 
 	m_Name=_strdup(name);								// set name
 
-	if(!params) return 0;								// no parameters
+	if((!params)||(*params==0)) return 0;								// no parameters
 
 		// parameters declared by name
 
@@ -383,6 +387,21 @@ int CMacro::Invoke(STR label, STR params)
 }
 
 //--------------------------------------------------------
+// Set macro parameter content (outside from invocation string)
+//--------------------------------------------------------
+void CMacro::SetParam(char name, STR content)
+{
+	int i;
+
+	i=name-'0';											// get param index from name
+	if(i>9) i-=7;										// if A-Z
+	if((i<0)||(i>35)) return;							// ignore illegal names
+
+	if(m_Param[i]) free(m_Param[i]);					// delete if previously assigned
+	m_Param[i]=_strdup(content);						// assign new value
+}
+
+//--------------------------------------------------------
 // Macro expansion: fetch one line at a time
 //--------------------------------------------------------
 STR CMacro::NextLine()
@@ -470,3 +489,75 @@ STR CMacro::AppendLine(CSTR line)
 
 	return m_Body;										// in case allocation failed: return NULL
 }
+
+
+///////////////////////////////////////////////////////////
+// CCalltype class
+///////////////////////////////////////////////////////////
+//--------------------------------------------------------
+// Default constructor
+//--------------------------------------------------------
+CCalltype::CCalltype()
+{
+	m_Name=NULL;
+	m_pProlog=NULL;
+	m_pEpilog=NULL;
+	m_pCaller=NULL;
+}
+
+//--------------------------------------------------------
+// Constructor with name
+//--------------------------------------------------------
+CCalltype::CCalltype(STR name)
+{
+	m_Name=_strdup(name);									// save name 
+	m_pProlog=NULL;
+	m_pEpilog=NULL;
+	m_pCaller=NULL;
+}
+
+//--------------------------------------------------------
+// Default constructor
+//--------------------------------------------------------
+CCalltype::~CCalltype()
+{
+	if(m_Name) free(m_Name);
+}
+
+//--------------------------------------------------------
+// Insert a macro into a chain
+//--------------------------------------------------------
+void CCalltype::Add(CMacro* pMacro, int type)
+{
+	CMacro* pMac;
+
+	switch(type)
+	{
+	case 0:														// PROLOG
+		m_pProlog=pMacro;
+		break;
+	case 1:														// CALLER
+		if(m_pCaller==NULL)
+		{														// none yet
+			m_pCaller=pMacro;									// start chain
+		}
+		else													// there are others										
+		{
+			for(pMac=m_pCaller;pMac->m_pNext!=NULL;pMac=pMac->m_pNext);	// find end of chain
+			pMac->m_pNext=pMacro;								// append this one
+		}
+		break;
+	case 2:														// EPILOG
+		if(m_pEpilog==NULL)
+		{														// none yet
+			m_pEpilog=pMacro;									// start chain
+		}
+		else													// there are others										
+		{
+			for(pMac=m_pEpilog;pMac->m_pNext!=NULL;pMac=pMac->m_pNext);	// find end of chain
+			pMac->m_pNext=pMacro;								// append this one
+		}
+		break;
+	}
+}
+

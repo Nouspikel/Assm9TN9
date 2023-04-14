@@ -1,10 +1,54 @@
-		CSEG	"TEST","$DATA"
-	   VAR:
-MYDATA DATA 		1,2,3,4
-	   DATA[2] 		{1,2}
-MYARR1 DATA[2] 		{1,2},{3}
-MYARR2 DATA[2][3]	{1,2,3,4,5,6}	
-MYARR3 DATA[2][]	{1,2,3,4,5}
-MYERR1 DATA[2]	   	{1,2,3}
-	   CEND
+* Test calldef
+
+BLCALL	CALLDEF
+	
+		PROLOG
+		MOV 11,10
+		ENDM
+
+		EPILOG
+		B	*11
+		ENDM
+
+		CALLER
+		BL	@%N
+		ENDM
+
+FARRET EPILOG
+		MOV 10,11
+		INCT 11
+		B	*11
+		ENDM
+
+		CALLER
+		BL	@%N
+		ENDM
+
+FARCALL	CALLER
+		BL @%N
+		DATA 0
+		ENDM
+
+		ENDT
+
+	B	*11
+
+FOO	PROC BLCALL
+	CLR	1
+    B  *11
+	ENDP
+
+PTR PROC* FOO
+OBJ DATA >1234,>4567
+
+
+
+*	CALL	@FOO
+*	CALL	*PTR
+*	CALL	@OBJ.FOO
+*	CALL	*OBJ->FOO
+*	CALL	*1
+*	CALL	*R10
+
 	END
+

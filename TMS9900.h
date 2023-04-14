@@ -13,5 +13,4 @@ public:
 	int OperandSize(STR* pLine);
 	int GetGlobal(STR* pLine,int writing=0);
 	int GetRegister(STR* pLine,int writing=0);
-	void CodeLabel(STR name);
 };

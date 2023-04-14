@@ -1,0 +1,23 @@
+* Test pointers
+	CSEG	"TEST","$DATA"
+	VAR:
+D1	DATA	1,2
+D2  DATA	3
+T1	TEXT	"abcd"
+
+PD1	DATA*	D1
+PD2	DATA*	D2
+PT1 TEXT*	T1
+
+A1	DATA[2][3] {1,2,3,4,5,6}
+PA1 DATA[]*	A1
+AP1 DATA*[]	{D1,D2}
+
+S1	STRUCT	
+D1	DATA	1,2
+D2	DATA	3
+A1  DATA[] {4,5}
+	ENDT
+	CEND
+
+	END

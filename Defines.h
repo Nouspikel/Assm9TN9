@@ -17,6 +17,9 @@
 #define LF_BL 8
 #define LF_BLWP	16
 #define LF_CONST 32
+#define LF_PTR 64
+#define LF_PROC 128
+#define LF_STRUCT 256
 
 // object-oriented label flags
 #define LF_PUBLIC 64
@@ -79,7 +82,13 @@
 #define ERR_BENIGN 2
 #define ERR_COMMENT 1
 
-
+// Call types
+#define CT_SYMBOLIC 0
+#define CT_INDIRECT 1
+#define CT_OBJECT 2
+#define CT_PTR 3
+#define CT_REGISTER 4
+#define CT_REGPTR 5
 
 
 

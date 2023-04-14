@@ -7,6 +7,11 @@
 class CEngine: public CParser
 {
 public:
+	CLabel* DataLabel(STR Name, CType* pType);
+	CLabel* CodeLabel(STR Name, CType* pType);
+	int ParseCall(STR* pLine, STR macroname);
+	~CEngine();
+	int m_InCalldef;
 	int Enum(STR label, STR cmd, STR* pLine);
 	int Class(STR label, STR cmd, STR* pLine);
 	int m_Depth;
@@ -41,11 +46,12 @@ public:
 	int Ref(STR label, STR cmd, STR* pLine);
 	int Uses(STR label, STR keyword, STR* pLine);
 	int Ifs(STR label, STR keyword, STR* pLine);
+	int CallDef(STR label, STR keyword, STR* pLine);
 
 	int DeclareData(STR label, STR opcode,PTR payload, STR* pLine);		// data declaration
 	int DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine);
-	int InitData(CType* pType, int grain, STR* pLine, int inarray=0);		// data initialization on declaration line
-	int InitArray(STR* pLine, CLabel* pLabel);
+	int InitData(CType* pType, int grain, STR* pLine, int inarray=0, int isptr=0);		// data initialization on declaration line
+	int InitArray(STR* pLine, CLabel* pLabel, int ofptrs);
 
 	CLabel* MakeLabel(STR Name, CType* pType, STR scope);	// create label with a scope
 //	CLabel* FindLabel(STR Name, STR Context);				// find a label within a scope
@@ -56,8 +62,12 @@ protected:
 	CType* m_pTypedef;										// used within a typedef, structure or union declaration
 	CMacro* m_pMacrobody;									// used when expanding a macro
 	CLabel* m_pLabel;										// used within structure or union (not as typedef)
+	CCalltype* m_pCalltype;									// used within a calling type definition
 	int m_TypeType;											// subsection type (typedef, structure, union)
 	int m_CurrFlags;										// flags to be used within typedef
 	int m_MacroNumber;										// unique identifier for each macro expansion (for labels)
 	int m_AnonymousNb;										// unique identifier for each occurence of the $$ anonymous label
+	int m_InMacro;											// flag: inside macro body
+private:
+	CChain* m_pCallerChain;									// chain of calling macro names, stored as labels
 };

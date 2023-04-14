@@ -17,9 +17,12 @@ protected:
 	STR m_Line;							// next body line to return with NextLine()
 	STR m_Label;						// label used upon invocation, to be expanded with first line
 public:
+	void SetParam(char name, STR content);
 	int m_Invocations;
 	STR m_Name;							// macro name
 	int m_LineNb;						// line counter
+	CMacro* m_pNext;					// for chains in CALLDEF
+
 	CMacro();							// default constructor
 	~CMacro();							// destructor
 	int Declare(STR name, STR params);	// macro declaration
@@ -27,3 +30,19 @@ public:
 	int Invoke(STR label, STR params);	// initial invocation
 	STR NextLine();						// expand one body line
 };
+
+class CCalltype
+{
+public:
+	void Add(CMacro* pMacro, int type);
+	STR m_Name;							// type name
+	CMacro* m_pProlog;					// prolog macros (can only be one)
+	CMacro* m_pEpilog;					// list of epilog macros
+	CMacro* m_pCaller;					// list of caller macros
+
+	CCalltype();						// constructors
+	CCalltype(STR name);
+	~CCalltype();						// destructor
+};
+
+

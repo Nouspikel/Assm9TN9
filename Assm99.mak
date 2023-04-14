@@ -347,6 +347,7 @@ SOURCE=.\Labels.cpp
 DEP_CPP_LABEL=\
 	".\Defines.h"\
 	".\Labels.h"\
+	".\Macros.h"\
 	".\Parser.h"\
 	".\Trees.h"\
 	

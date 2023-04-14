@@ -10,6 +10,7 @@
 #include "Trees.h"
 #include "Labels.h"
 #include "Parser.h"
+#include "Macros.h"
 
 ///////////////////////////////////////////////////////////
 // CValue class
@@ -55,12 +56,12 @@ CLabel::CLabel(STR name, CType* pType, CSegment* pSegment)
 //--------------------------------------------------------
 // Constructor with name, value and segment (code label)
 //--------------------------------------------------------
-CLabel::CLabel(STR name, int value, CSegment* pSegment)
+CLabel::CLabel(STR name, int value, CSegment* pSegment, CType* pType)
 {
 	m_Name=_strdup(name);									// save name and other info
 	m_Value=value;
 	m_pSegment=pSegment;
-	m_pType=NULL;
+	m_pType=pType;
 	m_Size=0;
 	m_Flags=0;
 	m_pMembers=NULL;
@@ -96,9 +97,10 @@ void CLabel::Create(STR name, CType* pType, int size, int flags, CSegment* pSegm
 CProc::CProc(STR name, int mode, int value)
 {
 	m_Name=_strdup(name);									// save name and flags
-	m_Flags=mode;
+	m_Flags=mode|LF_PROC;
 	m_Value=value;
 	m_Uses=0xFFFF;											// all registers are usable by default
+	m_pCalltype=NULL;
 }	
 
 
@@ -132,37 +134,6 @@ CType::CType(STR name)
 ///////////////////////////////////////////////////////////
 // CCalltype class
 ///////////////////////////////////////////////////////////
-//--------------------------------------------------------
-// Default constructor
-//--------------------------------------------------------
-CCalltype::CCalltype()
-{
-	m_Name=NULL;
-	m_pPrologs=NULL;
-	m_pEpilogs=NULL;
-	m_pCallers=NULL;
-}
-
-//--------------------------------------------------------
-// Constructor with name
-//--------------------------------------------------------
-CCalltype::CCalltype(STR name)
-{
-	m_Name=_strdup(name);									// save name 
-	m_Name=NULL;
-	m_pPrologs=NULL;
-	m_pEpilogs=NULL;
-	m_pCallers=NULL;
-}
-
-//--------------------------------------------------------
-// Default constructor
-//--------------------------------------------------------
-CCalltype::~CCalltype()
-{
-	if(m_Name) free(m_Name);
-}
-
 //--------------------------------------------------------
 // Constructor with full info
 //--------------------------------------------------------
@@ -323,7 +294,7 @@ CChain* CChain::Add(CLabel* pLab, CChain* Ptr, int where)
 //--------------------------------------------------------
 CLabel* CChain::Find(STR name)
 {
-	if((m_pLabel)&&(m_pLabel->m_Name==name)) return m_pLabel;	// found
+	if(m_pLabel&&(strcmp(m_pLabel->m_Name,name)==0)) return m_pLabel;	// found
 
 	if(m_pNext) return m_pNext->Find(name);						// next one
 
