@@ -8,6 +8,7 @@
 #include <malloc.h>
 #include <string.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include "Defines.h"
 #include "Trees.h"
 #include "Labels.h"
@@ -33,12 +34,12 @@ typedef int (CEngine::*PFCT)(STR,STR,STR*);
 //--------------------------------------------------------
 CEngine::CEngine()
 {
-	STR Commands[]={"ALIAS","ALIGN","ALLOW","AORG","CALLDEF","CALLER","CEND","CLASS","CONST","COPY","CSEG","CTE","DEF","DEMAND","DEND","DSEG","ELSE","ELSEIF","END",
-		"ENDIF","ENDM","ENDP","ENDT","ENUM","EPILOG","EVEN","FORBID","IF","INCLUDE","MACRO","OPTIONS","PARAM","PEND","PROC","PROCW","PROLOG","PSEG",
-		"REF","RORG","SIZE","SREF","STRUCT","TYPEDEF","UNION","USES","VAR"};
+	STR Commands[]={"ALIAS","ALIGN","ALLOW","AORG","CALLDEF","CALLER","CEND","CLASS","CLONE","CONST","COPY","CSEG","CTE","DEF","DEMAND","DEND","DSEG","ELIF","ELSE","ELSEIF","END",
+		"ENDIF","ENDM","ENDP","ENDT","ENUM","EPILOG","EVEN","FORBID","IF","INCLUDE","MACRO","OPTIONS","PARAM","PEND","PROC","PROCW","PROLOG","PSEG","PUTRETVAL",
+		"REF","RETVAL","RORG","SIZE","SREF","STRUCT","TYPEDEF","UNION","USES","VAR"};
 // TODO: commands REPEAT WHILE FOR
 
-	PFCT Values[]={Alias,Align,Allow,Aorg,CallDef,Macro,SegEnd,Class,VarCte,Include,Segment,VarCte,Def,Demand,SegEnd,Segment,EndBlock,EndBlock,EndBlock,EndBlock,0,EndProc,EndType,Enum,Macro,Even,Forbid,Ifs,Include,Macro,0,VarCte,SegEnd,Proc,Proc,Macro,Segment,Ref,Rorg,Size,Ref,Struct,Typdef,Struct,Uses,VarCte}; 
+	PFCT Values[]={Alias,Align,Allow,Aorg,CallDef,Macro,SegEnd,Class,Clone,VarCte,Include,Segment,VarCte,Def,Demand,SegEnd,Segment,EndBlock,EndBlock,EndBlock,EndBlock,EndBlock,0,EndProc,EndType,Enum,Macro,Even,Forbid,Ifs,Include,Macro,0,Params,SegEnd,Proc,Proc,Macro,Segment,PutRetval,Ref,Retval,Rorg,Size,Ref,Struct,Typdef,Struct,Uses,VarCte}; 
 
 	m_pTypedef=NULL;												// init member variables
 	m_pMacrobody=NULL;
@@ -52,7 +53,16 @@ CEngine::CEngine()
 	m_InCalldef=0;
 	m_InMacro=0;
 	
-	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,46);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
+	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,48);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
+
+	STR Macnames[]={"GETRETVAL","IMMEDATA","PASSPARAMS","PUTRETVAL"};
+	CMacro* Macptrs[]={&m_GetRetval,&m_ImmedData,&m_PassParams,&m_PutRetval};
+
+	m_PassParams.Declare("PASSPARAMS",NULL);						// create special macro for calling
+	m_GetRetval.Declare("GETRETVAL",NULL);
+	m_PutRetval.Declare("PUTRETVAL",NULL);
+	m_ImmedData.Declare("IMMEDATA",NULL);
+	g_Symbols.Macros.create_balanced((STR*)&Macnames,(PTR*)&Macptrs,0,2);		// add it to macro tree
 }
 
 //--------------------------------------------------------
@@ -164,15 +174,15 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 			g_Assm99.SkipSeps(&line," \t\n");				// skip spaces
 			opcode=GrabLabel(&line);						// grab opcode (or instruction or macro)
 
-			if((pNode=g_Symbols.Aliases.find(opcode)))				// check if it's an alias
+			if((pNode=g_Symbols.Aliases.find(opcode)))		// check if it's an alias
 			{
-				line2=(char*)malloc(strlen(label)+1+strlen((STR)(*pNode->payload))+strlen(line));	// make room for new version
-				if(!line2) ;								// malloc error
+				line2=(char*)malloc(strlen(label)+1+strlen((STR)&(*pNode->payload))+strlen(line));	// make room for new version
+				if(!line2) return 0;						// malloc error
+				*line2=0x00;								// init as empty string
 				memcpy(line2,label,strlen(label));			// start with label (if any)
-				strcat(line2,"");							// obligatory space
-				strcat(line2,(STR)(*pNode->payload));		// alias expansion
+				strcat(line2," ");							// obligatory space
+				strcat(line2,(STR)&(*pNode->payload));		// alias expansion
 				strcat(line2,line);							// anything still on the line, after the opcode
-				if(line) free(line);						// discard old versions
 				if(label) free(label);			
 				if(opcode) free(opcode);
 				line=label=opcode=NULL;
@@ -205,11 +215,23 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 				continue;									// next line
 			}
 			else if((strcmp(opcode,"ELSEIF")==0)||(strcmp(opcode,"ELIF")==0))
-				 falseif=trueif=0;							// resume processing with this line
+			{
+				if(!EvalCondition(&line,1))	continue;		// new logical condition is false, nothing changed			
+				falseif=0;									// new condition is true: resume processing with this line
+				trueif=1;
+				continue;
+			}
 			else continue;									// otherwise skip line
 		}
 
-	if((pNode=g_Assm99.FindOpcode(opcode)))					// check if it's an opcode
+		if((*label!=0)&&(*opcode==0))						// label-only line
+		{
+			s1=g_Symbols.ScopeLabel(label);					// generate decorated name
+			CodeLabel(s1,NULL);								// check/create it
+			free(s1);
+		}
+
+		else if((pNode=g_Assm99.FindOpcode(opcode)))					// check if it's an opcode
 		{
 			if(m_pTypedef)
 			{
@@ -304,9 +326,9 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 			ParseCall(&line,opcode);
 		}
 
-		else if(g_Symbols.pCurProc&&g_Symbols.pCurProc->m_pCalltype&&((CCalltype*)g_Symbols.pCurProc->m_pCalltype)->m_pEpilog)	// we're inside a proc with epilogs
+		else if(g_Symbols.pCurProc&&g_Symbols.pCurProc->m_pCalltype&&g_Symbols.pCurProc->m_pCalltype->m_pEpilog)	// we're inside a proc with epilogs
 		{
-			for(pMac=((CCalltype*)g_Symbols.pCurProc->m_pCalltype)->m_pEpilog;pMac!=NULL;pMac=pMac->m_pNext)	// scan all epilogs by name  TODO: this is never entered
+			for(pMac=g_Symbols.pCurProc->m_pCalltype->m_pEpilog;pMac!=NULL;pMac=pMac->m_pNext)	// scan all epilogs by name
 			{
 				if(strcmp(opcode,pMac->m_Name)==0)			// found a match
 				{
@@ -315,14 +337,17 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 						g_Log.Error("PROC epilog invocation error",ERR_ENDLINE);
 						return 0;
 					}
-					return Parse(pMac,NULL);				// recursive call to process the macro body
+					if(g_Symbols.pCurProc->m_Name) pMac->SetParam('P',g_Symbols.pCurProc->m_Name);	// pass proc name as a macro param
+					ret=Parse(pMac,NULL);					// recursive call to process the macro body
+					if(ret>0) return ret;
 				}
 			}
 		}
 
 		else
 			g_Log.Error("Illegal opcode or instruction",ERR_WARNING);
-	}
+	} // while line
+
 	catch(int level)
 	{
 		if(level<4) continue;
@@ -395,6 +420,9 @@ int CEngine::Include(STR label, STR cmd, STR* pLine)
 //--------------------------------------------------------
 int CEngine::Macro(STR label, STR cmd, STR* pLine)
 {
+	STR caller="CALL";
+	STR epilog="RETURN";
+
 	if((strcmp(cmd,"MACRO")!=0)&&(m_InCalldef==0))		// PROLOG, EPILOG or CALLER
 	{
 		g_Log.Error("PROLOG, EPILOG and CALLER only valid within a CALLDEF",ERR_ENDLINE);		
@@ -430,33 +458,54 @@ int CEngine::Macro(STR label, STR cmd, STR* pLine)
 	{
 		if(m_pCalltype->m_pProlog!=NULL)
 		{
-			g_Log.Error("There can only be one PROLOG",ERR_ENDLINE);		
-			return 1;
+			g_Log.Error("Overwriting existing $PROLOG macro",ERR_WARNING);	
+			m_pMacrobody=m_pCalltype->m_pProlog;			// reuse old prolog
+		}
+		else
+		{
+			m_pMacrobody=new CMacro;						// create new macro
+			m_pCalltype->Add(m_pMacrobody,0);				// add it as prolog
 		}
 		if((label!=NULL)&&(*label!=0))						// label provided
 			g_Log.Error("Label ignored, $PROLOG forced",ERR_WARNING);
 
-		m_pMacrobody=new CMacro;							// create new macro
-		m_pCalltype->Add(m_pMacrobody,0);	
 		m_pMacrobody->Declare("$PROLOG",*pLine);			// process argument declaration
 	}
 	else if(strcmp(cmd,"CALLER")==0)						// CALLER
 	{
-		m_pMacrobody=new CMacro;							// create new macro
-		m_pCalltype->Add(m_pMacrobody,1);	
-		if((label==NULL)||(*label==0))						// no name provided
-			m_pMacrobody->Declare("CALL",*pLine);			// default name, process argument declaration
+		if((label!=NULL)&&(*label!=0))						// name provided
+			caller=label;									// use it
+
+		m_pMacrobody=m_pCalltype->Add(m_pMacrobody,1,caller);	// see if name exists
+		if(m_pMacrobody==NULL)								// not yet
+		{
+			m_pMacrobody = new CMacro;						// create new macro
+			m_pCalltype->Add(m_pMacrobody,1,caller);		// add it to list	
+		}
 		else
-			m_pMacrobody->Declare(label,*pLine);			// given name, process argument declaration
+		{
+			g_Log.Error("Overwriting existing CALLER macro",ERR_WARNING);
+			m_pMacrobody->Reset(0x03);						// forget contents and params	
+		}
+		m_pMacrobody->Declare(caller,*pLine);				// give name, process argument declaration
 	}
 	else if(strcmp(cmd,"EPILOG")==0)						// EPILOG
 	{
-		m_pMacrobody=new CMacro;							// create new macro
-		m_pCalltype->Add(m_pMacrobody,2);	
-		if((label==NULL)||(*label==0))						// no name provided
-			m_pMacrobody->Declare("RETURN",*pLine);			// default name, process argument declaration
+		if((label!=NULL)&&(*label!=0))						// name provided
+			epilog=label;									// use it
+
+		m_pMacrobody=m_pCalltype->Add(m_pMacrobody,2,epilog);	// see if name exists
+		if(m_pMacrobody==NULL)								// not yet
+		{
+			m_pMacrobody = new CMacro;						// create new macro
+			m_pCalltype->Add(m_pMacrobody,2,epilog);		// add it to list	
+		}
 		else
-			m_pMacrobody->Declare(label,*pLine);			// given name, process argument declaration
+		{
+			g_Log.Error("Overwriting existing EPILOG macro",ERR_WARNING);
+			m_pMacrobody->Reset(0x03);						// forget contents and params	
+		}
+		m_pMacrobody->Declare(epilog,*pLine);				// give name, process argument declaration
 	}
 	return 0;
 }
@@ -505,7 +554,7 @@ int CEngine::Typdef(STR label, STR cmd, STR* pLine)
 	m_pTypedef=pType;										// remeber we're in a typedef
 	m_TypeType=1;											// type = basic typedef
 
-	SkipSeps(pLine," \t");
+	SkipSeps(pLine," \t\n");
 	clone=GrabLabel(pLine);									
 	if((clone!=NULL)&&(*clone!=0))						
 	{
@@ -689,7 +738,7 @@ int CEngine::Segment(STR label, STR cmd, STR* pLine)
 	STR Name;
 	int segnb;
 
-	SkipSeps(pLine," \t");
+	SkipSeps(pLine," \t\n");
 	if((**pLine!='"')&&(**pLine!='\''))						// no name provided
 	{
 		if(strcmp(cmd,"CSEG")==0)							// provide default name and number for segment type
@@ -788,7 +837,7 @@ int CEngine::Segment(STR label, STR cmd, STR* pLine)
 			}
 			pSegment->m_pDataseg=pDseg;						// ok, save it in code segment
 		}
-		SkipSeps(pLine," \t");								// skip any whitespace
+		SkipSeps(pLine," \t\n");								// skip any whitespace
 	}
 
 	if(**pLine)												// flags provided in declaration
@@ -845,7 +894,7 @@ int CEngine::EndBlock(STR label, STR cmd, STR* pLine)
 	if(strcmp(cmd,"ENDIF")==0) return 3;
 	if(strcmp(cmd,"ELSE")==0) return 4;
 	if(strcmp(cmd,"ELSEIF")==0) return 4;						// same as ELSE when IF is true
-
+	if(strcmp(cmd,"ELIF")==0) return 4;							// synonym
 	return 0;													// should never happen
 }
 
@@ -916,6 +965,7 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 	STR name;
 	CAVLnode* pNode;
 	CMacro* pMac;
+	CLabel* pLab;
 
 	if(g_Symbols.pCurProc)											// we're already inside a procedure
 	{
@@ -946,36 +996,50 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 			if(pNode==NULL)
 				g_Log.Error("PROC calling type does not exist",ERR_WARNING);		
 			else
-				pProc->m_pCalltype=(void*)pNode->payload;			// point to calling type
+				pProc->m_pCalltype=(CCalltype*)pNode->payload;		// point to calling type
 
 			if(g_Symbols.pCurClass)									// if we're in a class
 			{
 				g_Symbols.pCurClass->m_pMembers=new CChain(pProc,g_Symbols.pCurClass->m_pMembers);	// add new member
 			}
 			
-			if((pProc->m_pCalltype!=NULL)&&(((CCalltype*)pProc->m_pCalltype)->m_pCaller!=NULL))	// caller macros
+			if((pProc->m_pCalltype!=NULL)&&(pProc->m_pCalltype->m_pCaller!=NULL))	// caller macros
 			{
-				for(pMac=((CCalltype*)pProc->m_pCalltype)->m_pCaller;pMac!=NULL;pMac=pMac->m_pNext)	// go through the list
+				for(pMac=pProc->m_pCalltype->m_pCaller;pMac!=NULL;pMac=pMac->m_pNext)	// go through the list
 				{
-					m_pCallerChain=CChain::Add(new CLabel(pMac->m_Name,0),m_pCallerChain,0);	// save macro name as a label
+					m_pCallerChain=CChain::Add(new CLabel(pMac->m_Name,0),m_pCallerChain,0);	// save macro name as a label (for parsing)
 				}
-			}
-			if((pProc->m_pCalltype!=NULL)&&(((CCalltype*)pProc->m_pCalltype)->m_pProlog!=NULL))
-			{
-
-				if(((CCalltype*)pProc->m_pCalltype)->m_pProlog->Invoke(NULL,*pLine)>0)	// process the invocation
-				{														// an error occured
-					g_Log.Error("PROC prolog invocation error",ERR_ENDLINE);
-					return 0;
-				}
-				return Parse(((CCalltype*)pProc->m_pCalltype)->m_pProlog,NULL);		// recursive call to process the macro body
 			}
 		}
 	}
 	else															// second pass
 	{
 		if(!pProc)													// label should exist
+		{
 			g_Log.Error("Proc not found on pass 2",ERR_WARNING);	// should never happen
+			return 1;
+		}
+	}
+
+	if((pProc->m_pCalltype!=NULL)&&(pProc->m_pCalltype->m_pProlog!=NULL))	// process prolog, if any
+	{
+		if(pProc->m_pCalltype->m_pProlog->Invoke(NULL,*pLine)>0)	// process the invocation
+		{													// an error occured
+			g_Log.Error("PROC prolog invocation error",ERR_ENDLINE);
+			return 0;
+		}
+		pLab=g_Symbols.FindLabel("_P_FLAGS",0);				// see if flags label already exists
+		if(pLab==NULL)										// not yet
+		{
+			pLab=new CLabel("_P_FLAGS",NULL,NULL);			// create label object
+			g_Symbols.Labels.insert("_P_FLAGS",(PTR)pLab);	// register it
+		}
+		pLab->m_Value=pProc->m_Flags;						// set value as current proc flags
+
+		if(pProc->m_Name) pProc->m_pCalltype->m_pProlog->SetParam('P',pProc->m_Name);
+		g_Symbols.pCurProc=pProc;							// remember we're in this procedure
+		m_CurrFlags&=~CF_ALL;								// clear all typedef flags
+		return Parse(pProc->m_pCalltype->m_pProlog,NULL);	// recursive call to process the macro body
 	}
 
 	g_Symbols.pCurProc=pProc;										// remember we're in this procedure
@@ -1004,9 +1068,9 @@ int CEngine::Def(STR label, STR cmd, STR* pLine)
 	CAVLnode* pNode;
 	CLabel* pLabel;
 
-	if(g_Symbols.Pass<2) return 0;									// ignored at pass 1
+	if(g_Symbols.Pass<2) return 0;							// ignored at pass 1
 
-	SkipSeps(pLine," \t");
+	SkipSeps(pLine," \t\n");
 	while(**pLine)											// process comma-separated list
 	{
 		name=GrabLabel(pLine);								// grab name
@@ -1034,9 +1098,9 @@ int CEngine::Ref(STR label, STR cmd, STR* pLine)
 	STR name;
 	CLabel* pLabel;
 
-	if(g_Symbols.Pass>1) return 0;									// ignored at pass 2
+	if(g_Symbols.Pass>1) return 0;							// ignored at pass 2
 
-	SkipSeps(pLine," \t");
+	SkipSeps(pLine," \t\n");
 	while(**pLine)											// process comma-separated list
 	{
 		name=GrabLabel(pLine);								// grab name
@@ -1144,7 +1208,7 @@ int CEngine::Uses(STR label, STR keyword, STR* pLine)
 	{
 		val=EvalExpression(pLine,1);						// get register number
 		regs|=0x01<<(val.Value&0x0F);						// set flags
-		SkipSeps(pLine," \t");
+		SkipSeps(pLine," \t\n");
 		if(**pLine!=',') break;								// no more
 		SkipSeps(pLine,", \t\n");							// skip comma and whitespace		
 	}
@@ -1154,7 +1218,87 @@ int CEngine::Uses(STR label, STR keyword, STR* pLine)
 }
 
 //--------------------------------------------------------
-// Handle data modifiers	VAR CTE CONST PARAM
+// Define procedure parameters PARAM
+//--------------------------------------------------------
+int CEngine::Params(STR label, STR keyword, STR* pLine)
+{
+	STR name;
+	CLabel* pLabel;
+
+	if(g_Symbols.Pass>1) return 0;							// ignored at pass 2
+
+	if(!g_Symbols.pCurProc)									// only valid inside procedure
+	{
+		g_Log.Error("PARAM is only valid inside a PROC",ERR_WARNING);
+		return 0;											// ignore
+	}
+
+	SkipSeps(pLine," \t\n");
+	while(**pLine)											// process comma-separated list
+	{
+		name=GrabLabel(pLine);								// grab name
+		SkipSeps(pLine,", \t");								// skip ,
+		if(name==NULL) continue;
+
+		pLabel=g_Symbols.FindLabel(name,1);					// find the label, within scope
+		free(name);
+
+		if(pLabel==NULL)
+			g_Log.Error("Label not found for PARAM",ERR_WARNING);
+		else
+		{
+			pLabel->m_Flags|=CF_PARAM;						// set PARAM flag
+			g_Symbols.pCurProc->m_pParams=CChain::Add(pLabel,g_Symbols.pCurProc->m_pParams,-1);	// add to parameter list
+		}
+	}
+
+	return 0;
+}
+
+//--------------------------------------------------------
+// Define procedure return value	RETVAL
+//--------------------------------------------------------
+int CEngine::Retval(STR label, STR keyword, STR* pLine)
+{
+	STR name;
+	CLabel* pLabel;
+
+	if(g_Symbols.Pass>1) return 0;							// ignored at pass 2
+
+	if(!g_Symbols.pCurProc)									// only valid inside procedure
+	{
+		g_Log.Error("RETVAL is only valid inside a PROC",ERR_WARNING);
+		return 0;											// ignore
+	}
+	if(g_Symbols.pCurProc->m_pRetval)
+	{
+		g_Log.Error("RETVAL already defined",ERR_WARNING);
+		return 0;											// ignore
+	}
+
+	SkipSeps(pLine," \t\n");
+	name=GrabLabel(pLine);									// grab name
+	if(name==NULL) return 0;
+
+	pLabel=g_Symbols.FindLabel(name,1);						// find the label, within scope
+	free(name);
+
+	if(pLabel==NULL)
+		g_Log.Error("Label not found for RETVAL",ERR_WARNING);
+	else
+	{
+		pLabel->m_Flags|=CF_PARAM;							// set PARAM flag
+		g_Symbols.pCurProc->m_pRetval=pLabel;				// save into proc
+	}
+	SkipSeps(pLine," \t\n");
+	if(**pLine==',')										// make sure there are no more
+		g_Log.Error("Only one label can be specified with RETVAL",ERR_WARNING);
+
+	return 0;
+}
+
+//--------------------------------------------------------
+// Handle data modifiers	VAR CTE CONST
 //--------------------------------------------------------
 int CEngine::VarCte(STR label, STR keyword, STR* pLine)
 {	
@@ -1187,7 +1331,7 @@ int CEngine::VarCte(STR label, STR keyword, STR* pLine)
 			else
 				m_Flags=(m_Flags&~CF_VAR1)|CF_CTE1;			// set temporary flag
 		}
-		else if(strcmp(cmd,"PARAM")==0)						// use global scope for label name
+/*		else if(strcmp(cmd,"PARAM")==0)						// use global scope for label name
 		{	
 			if(**pLine==':')
 			{
@@ -1196,7 +1340,7 @@ int CEngine::VarCte(STR label, STR keyword, STR* pLine)
 			}
 			else
 				m_Flags|=CF_PARAM1;							// set temporary param flag
-		}
+		} */
 		else if(strcmp(cmd,"CONST")==0)						// data is read-only
 		{	
 			if(**pLine==':')
@@ -1307,14 +1451,14 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 	int	size,isptr=0;
 	char quote[]=".";
 	CLabel* pLabel;
+	CLabel* pProc;
 	STR s1;
+	STR old;
 
 	if(!m_pLabel)											// inside structure/union ?
 	{														// no							
 		if((label==NULL)||(*label==0))						// no label provided
 		{
-			if(g_Symbols.Pass==1)							// only complain on pass 1
-				g_Log.Error("No label provided in data declaration",ERR_WARNING);
 			pLabel=new CLabel("",pType);					// create dummy label
 		}
 		else												// label provided
@@ -1371,17 +1515,33 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 		}
 		else												// non-array data
 		{
-			if(**pLine=='*')								// pointer
+			if(**pLine=='*')								// pointer  TODO: if PROC* init calling type
 			{
 				pLabel->m_Flags|=LF_PTR;					// set flag
 				pLabel->m_Size=2;							// data word
 				isptr=1;									// set flag
 				(*pLine)++;									// skip the * sign
+				if(strcmp(opcode,"PROC")==0)
+				{
+					SkipSeps(pLine," \t\n");					// skip separators
+					old=*pLine;
+					s1=GrabLabel(pLine);					// grab proc name
+					pProc=g_Symbols.FindLabel(s1,1);		// find it
+					free(s1);
+					if(pProc==NULL)							// proc not found
+					{
+						g_Log.Error("Pointed PROC not found",ERR_ENDLINE);
+						return 1;
+					}
+					pLabel->m_pCalltype=pProc->m_pCalltype;	// copy calling type
+					*pLine=old;								// restore for initialization
+				}
 			}
-			SkipSeps(pLine," \t");							// skip separators
+			SkipSeps(pLine," \t\n");							// skip separators
 			while(**pLine)									// use up all initialization
 			{
-				InitData(pType,pType->m_Size,pLine,0,isptr);	// init one of this type (inarray=0, isptr=1)
+				size=InitData(pType,pType->m_Size,pLine,0,isptr);	// init one of this type (inarray=0)
+				if(pLabel->m_Size==0) pLabel->m_Size=size;	// init size to that of first value
 			}
 		}
 	}
@@ -1425,7 +1585,7 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 				isptr=1;									// set flag
 				(*pLine)++;									// skip the * sign
 			}
-			SkipSeps(pLine," \t");							// skip separators
+			SkipSeps(pLine," \t\n");							// skip separators
 			for(size=0;**pLine;)							// use up all initialization
 			{
 				size+=InitData(pType,pType->m_Size,pLine,0,isptr);	// init one of this type (inarray=0)
@@ -1506,14 +1666,11 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 		}
 	}
 
-	SkipSeps(pLine," \t");									// skip whitespaces
+	SkipSeps(pLine," \t\n");									// skip whitespaces
 	for(i=pType->m_Size,count=0;(i>0);)						// fill type size with data
 	{
 		switch(**pLine)
 		{
-/*		case '{':											// new clump
-			SkipSeps(pLine,"{ \t");							// skip { and any whitespace
-			break;*/
 		case '}':											// end of array initialization
 			if(inarray) return count;
 			(**pLine)++;									// skip the }
@@ -1534,14 +1691,14 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 			if(quote[0]!='`')
 			{
 				for(j=0;j<n;j++,i--,old++,count++)			// for all characters in string
-					g_Output.EncodeByte(*old,indata,Dseg);	// init them
+					g_Output.EncodeByte(*old,indata);		// init them
 			}
 			else											// basic bias
 			{
 				for(j=0;j<n;j++,i--,old++,count++)			
-					g_Output.EncodeByte((*old)+0x60,indata,Dseg);	// add basic bias
+					g_Output.EncodeByte((*old)+0x60,indata);	// add basic bias
 			}
-			SkipSeps(pLine," \t");							// skip whitespaces
+			SkipSeps(pLine," \t\n");							// skip whitespaces
 			if(inarray) return count;						// force stop if we're in a text array
 			break;
 		case ',':											// numeric separator (comma)
@@ -1583,7 +1740,7 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 				i-=2;										// decount 2 bytes
 				count+=2;
 			}
-			SkipSeps(pLine," \t");							// skip whitespaces
+			SkipSeps(pLine," \t\n");							// skip whitespaces
 			break;
 		}
 	}														// next i
@@ -1614,13 +1771,13 @@ int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine)
 		if(**pLine=='[')									// new dimension
 		{
 			(*pLine)++;										// skip [
-			SkipSeps(pLine," \t");							// skip whitespaces
+			SkipSeps(pLine," \t\n");							// skip whitespaces
 
 			if(**pLine==']')								// number of elements not provided []
 			{
 				pLabel->m_Dim[dim]=-1;						// flag for "not declared"
 				(*pLine)++;									// skip ]
-				SkipSeps(pLine," \t");						// and whitespace
+				SkipSeps(pLine," \t\n");						// and whitespace
 				if(**pLine=='[')							// make sure no more [
 					g_Log.Error("Array declaration: only last dimension can be empty",ERR_ENDLINE);
 
@@ -1634,7 +1791,7 @@ int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine)
 			else
 			{
 				(*pLine)++;									// skip ]
-				SkipSeps(pLine," \t");						// and whitespace
+				SkipSeps(pLine," \t\n");						// and whitespace
 			}
 
 		}
@@ -1649,7 +1806,7 @@ int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine)
 			pLabel->m_Flags|=LF_PTR;						// set flag
 			pLabel->m_Size=2;								// pointer is a data word
 			(*pLine)++;										// skip the * sign
-			SkipSeps(pLine," \t");							// and whitespace
+			SkipSeps(pLine," \t\n");							// and whitespace
 			if(m_pLabel) return 0;							// inside structure/union: no init
 
 			for(size=0;**pLine;)							// use up all initialization (in case there are several pointers)
@@ -1686,7 +1843,7 @@ int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine)
 		if(**pLine==',')									// check if more arrays to init
 		{
 			(*pLine)++;										// skip the ,
-			SkipSeps(pLine," \t");							// and whitespace
+			SkipSeps(pLine," \t\n");							// and whitespace
 			if(**pLine!='{')								// make sure next one starts with {
 				g_Log.Error("Array initialisation: missing { after , ",ERR_WARNING);
 		}
@@ -1708,7 +1865,7 @@ int CEngine::InitArray(STR* pLine, CLabel* pLabel, int ofptrs)
 		g_Log.Error("Array initialisation: missing { sign",ERR_ENDLINE);
 	else
 		(*pLine)++;											// skip the {
-	SkipSeps(pLine," \t");									// skip whitespaces
+	SkipSeps(pLine," \t\n");									// skip whitespaces
 
 	if(!ofptrs)
 	{
@@ -1731,7 +1888,7 @@ int CEngine::InitArray(STR* pLine, CLabel* pLabel, int ofptrs)
 		g_Log.Error("Array initialisation: missing } sign",ERR_WARNING);
 	else
 		(*pLine)++;											// skip the }
-	SkipSeps(pLine," \t");									// skip whitespaces
+	SkipSeps(pLine," \t\n");									// skip whitespaces
 
 	if(pLabel->m_Size==0)									// calculate total array size in bytes
 	{
@@ -1925,8 +2082,20 @@ CValue CEngine::ResolveName(STR* pLine, int digits)
 		return val;
 	}
 	free(label);
-	SkipSeps(pLine," \t");									// skip spaces
-	val.Value=pLabel->m_Value;								// get value  
+	SkipSeps(pLine," \t\n");								// skip spaces
+	val.Value=pLabel->m_Value;								// get value 
+	if(pLabel->m_pSegment)									// unless it's an EQU label
+	{
+		val.Flags|=(pLabel->m_pSegment->m_Number&VF_SEGMASK);			// add segment number
+		if((pLabel->m_pSegment->m_Number!=SN_AORG)&&(pLabel->m_pSegment->m_Number!=SN_NONE))
+			val.Flags|=VF_RELOC;							// add reloc flag unless it's AORG or EQUate
+	}
+	else val.Flags|=(SN_NONE&VF_SEGMASK);					// otherwise no segment
+
+	if(pLabel->m_Flags&(LF_REF|LF_SREF))
+		val.Flags|=VF_REF;									// add REF flag
+	if(pLabel->m_Flags&(LF_CONST))
+		val.Flags|=VF_CONST;								// add read-only flag
 
 	while(1)												// array[i] or .member or complex notation: [][] or []. or .[] or .. or even more complex
 	{
@@ -2018,7 +2187,7 @@ int CEngine::Class(STR label, STR cmd, STR* pLine)
 
 	while(g_Symbols.Pass==1)								// only on pass 1
 	{
-		SkipSeps(pLine," \t");								// skip spaces
+		SkipSeps(pLine," \t\n");								// skip spaces
 		if(keyword) free(keyword);
 		keyword=GrabLabel(pLine);							// grab next keyword					
 		if((keyword==NULL)||(*keyword==0)) break;			// no more
@@ -2033,7 +2202,7 @@ int CEngine::Class(STR label, STR cmd, STR* pLine)
 			else
 				g_Log.Error("Illegal keyword for CLASS",ERR_WARNING); 
 
-			SkipSeps(pLine," \t");							// skip spaces
+			SkipSeps(pLine," \t\n");							// skip spaces
 			baseclass=GrabLabel(pLine);						// grab baseclass name		
 			if((baseclass==NULL)||(*baseclass==0))			// no base class name
 			{
@@ -2072,9 +2241,9 @@ int CEngine::Class(STR label, STR cmd, STR* pLine)
 		{
 			while(1)										// get list of interfaces implemented
 			{
-				SkipSeps(pLine," \t");						// skip spaces
+				SkipSeps(pLine," \t\n");						// skip spaces
 				FindSeps(pLine,",");
-				SkipSeps(pLine," \t");
+				SkipSeps(pLine," \t\n");
 				if(name) free(name);
 				name=GrabLabel(pLine);						// grab interface name
 				if((name==NULL)||(name[0]==0)) break;		// no more
@@ -2143,7 +2312,7 @@ int CEngine::Enum(STR label, STR cmd, STR* pLine)
 			}
 		}
 		if(**pLine==')') (*pLine)++;						// skip final )
-		SkipSeps(pLine," \t");								// and any spaces	
+		SkipSeps(pLine," \t\n");								// and any spaces	
 	}
 
 	for(i=0,wildcard=0,n=1,v=start;i<100;)					// parse label list
@@ -2155,7 +2324,7 @@ int CEngine::Enum(STR label, STR cmd, STR* pLine)
 				FindSeps(pLine,",");						// find next ,
 				if(**pLine!=',') break;						// no more labels: done
 				(*pLine)++;									// skip the ,
-				SkipSeps(pLine," \t");						// and any space
+				SkipSeps(pLine," \t\n");						// and any space
 			}
 			if(name) free(name);
 			name=GrabLabel(pLine,"#%");						// get new label, accept # and %
@@ -2220,6 +2389,8 @@ int CEngine::Enum(STR label, STR cmd, STR* pLine)
 //--------------------------------------------------------
 int CEngine::CallDef(STR label, STR cmd, STR* pLine)
 {
+	CAVLnode* pNode;
+
 	m_InCalldef=1;
 	if(g_Symbols.Pass>1) return 0;							// ignored at pass 2
 
@@ -2238,22 +2409,138 @@ int CEngine::CallDef(STR label, STR cmd, STR* pLine)
 		g_Log.Error("Nested CALLDEF are not allowed",ERR_ENDLINE);		
 		return 1;
 	}
-										
-	m_pCalltype=new CCalltype(label);						// create new call type
-	g_Symbols.Calltypes.insert(label,(PTR)m_pCalltype);		// add it to calling types tree
+
+	pNode=g_Symbols.Calltypes.find(label);					// see if it exists
+	if(pNode==NULL)											// no
+	{
+		m_pCalltype=new CCalltype(label);					// create new call type
+		g_Symbols.Calltypes.insert(label,(PTR)m_pCalltype);		// add it to calling types tree
+	}
+	else
+	{
+		g_Log.Error("CALLDEF already exists, updating it",ERR_WARNING);
+		m_pCalltype=(CCalltype*)(pNode->payload);			// reuse old one
+	}
 
 	return 0;
 }
+
+//--------------------------------------------------------
+// Clone a calltype inside another		CLONE
+//
+// Syntax CLONE calltype or CLONE calltype.$EPILOG or CLONE calltype.$EPILOG.cmacroname or clone macroname
+//--------------------------------------------------------
+int CEngine::Clone(STR label, STR cmd, STR* pLine)
+{
+	STR callname;
+	STR macname=NULL;
+	STR subname;
+	CAVLnode* pNode=NULL;
+	CCalltype* pOldType;
+	CMacro* pMac;
+	CMacro* pNewMac;
+	int flags=0;
+
+	if(g_Symbols.Pass>1) return 0;							// skip it at pass 2
+	if(m_InCalldef==0)	
+	{
+		g_Log.Error("CLONE only valid within a CALLDEF",ERR_ENDLINE);		
+		return 1;
+	}
+	callname=GrabLabel(pLine);								// grab typedef name
+	pNode=g_Symbols.Calltypes.find(callname);				// see if it exists
+	if(pNode==NULL)											// no
+	{
+		g_Log.Error("Calltype to CLONE not found",ERR_ENDLINE);		
+		return 1;
+	}
+	pOldType=(CCalltype*)(pNode->payload);
+
+	if(**pLine!='.') 
+		flags=0x07;											// clone entire calltype
+	else
+	{
+		(*pLine)++;											// skip the dot
+		subname=GrabLabel(pLine);
+		if(strcmp(subname,"$PROLOG")==0)					// clone the prolog
+		{
+			flags=0x01;
+		}
+		else if(strcmp(subname,"$CALLER")==0)				// clone one or all callers
+		{
+			flags=0x02;
+			if(**pLine=='.')								// macro name specified
+			{
+				(*pLine)++;									// skip the dot
+				macname=GrabLabel(pLine);					// grab macro name
+			}
+		}
+		else if(strcmp(subname,"$EPILOG")==0)				// clone one or all epilogs
+		{
+			flags=0x04;
+			if(**pLine=='.')								// macro name specified
+			{
+				(*pLine)++;									// skip the dot
+				macname=GrabLabel(pLine);					// grab macro name
+			}
+		}
+		else												// clone a specific macro by name
+		{
+			flags=0x06;										// check callers and epilogs
+			macname=subname;
+		}
+	}
+
+
+	if((flags&0x01)&&(pOldType->m_pProlog))					// check if prolog to clone
+	{
+		if(m_pCalltype->m_pProlog==NULL)					// check if one already exists
+		{
+			m_pCalltype->m_pProlog = new CMacro(pOldType->m_pProlog);// clone prolog macro
+		}
+	}
+
+	if((flags&0x04)&&(pOldType->m_pEpilog))					// check if prolog to clone
+	{
+		for(pMac=pOldType->m_pEpilog;pMac!=NULL;pMac=pMac->m_pNext)
+		{
+			if((macname!=NULL)&&(strcmp(macname,pMac->m_Name)!=0)) continue;	// skip if different name specified
+
+			if(m_pCalltype->Find(pMac->m_Name,2)==NULL)		// make sure it does not exist yet
+			{
+				pNewMac=new CMacro(pMac);					// copy old macro into new one
+				m_pCalltype->Add(pNewMac,2,pMac->m_Name);	// add to list
+			}
+		}
+	}
+
+	if((flags&0x02)&&(pOldType->m_pCaller))					// check if caller to clone
+	{
+		for(pMac=pOldType->m_pCaller;pMac!=NULL;pMac=pMac->m_pNext)
+		{
+			if((macname!=NULL)&&(strcmp(macname,pMac->m_Name)!=0)) continue;	// skip if different name specified
+
+			if(m_pCalltype->Find(pMac->m_Name,1)==NULL)		// make sure it does not exist yet
+			{
+				pNewMac=new CMacro(pMac);					// copy old macro into new one
+				m_pCalltype->Add(pNewMac,1,pMac->m_Name);	// add to list
+			}
+		}
+	}
+
+	return 0;
+}
+
 
 //--------------------------------------------------------
 // Parse the CALL macro
 // --------------------
 // Possible syntax:
 //	CALL @PROC			symbolic
-//  CALL *PTR			indirect
+//  CALL *PTR			indirect (cannot pass params/retval)
+//  CALL(type) *Rx		register indirect (must indicate calling type)
 //  CALL @OBJECT.PROC	object
 //  CALL *PTR->PROC		pointer
-//  CALL(type) *Rx		register indirect (must indicate proc type)
 //	CALL(class) *Rx->PROC register pointer (must indicate object class)
 //--------------------------------------------------------
 int CEngine::ParseCall(STR* pLine, STR macroname)
@@ -2261,23 +2548,30 @@ int CEngine::ParseCall(STR* pLine, STR macroname)
 	STR obj=NULL;
 	STR ptr=NULL;
 	STR proc=NULL;
+	STR reg=NULL;
+	STR cast=NULL;
 	CProc* pProc=NULL;
 	int Flags=0;
 	int Type=0;
+	int res,i,immed=0,size;
+	char* buf="123456";
+	char delimiter[]=" ";
 
 	CLabel* pLabel1;
 	CLabel* pLabel2;
 	CValue val;
-	STR* old;
+	STR old;
 	STR name1;
 	STR name2;
-	STR params;
+	STR* params;
+	CCalltype* pCalltype;
 	CMacro* pMac;
-	STR cast=NULL;
 	CClass* pClass=NULL;
 	CAVLnode* pNode=NULL;
+	CChain* pChain;
+	STR s;
 
-	params=*pLine;											// remeber current position (to pass to macro)
+	params=pLine;											// remeber current position (to pass to macro)
 
 	if(**pLine=='(')										// CALL(cast) syntax
 	{
@@ -2287,6 +2581,8 @@ int CEngine::ParseCall(STR* pLine, STR macroname)
 			(*pLine)++;										// skip the ) sign
 		else
 			g_Log.Error("Parentheses ) not closed",ERR_WARNING);
+		SkipSeps(pLine," \t");
+		params=pLine;
 	}
 
 	if(**pLine=='@')					
@@ -2330,7 +2626,7 @@ int CEngine::ParseCall(STR* pLine, STR macroname)
 	else if(**pLine=='*')
 	{
 		(*pLine)++;											// skip the * sign
-		old=pLine;
+		old=*pLine;
 		if((**pLine=='R')||((**pLine>='0')&&(**pLine<='9')))	// possible register
 		{
 			val=EvalExpression(pLine,0);					// grab register number (0 = trick for *Rn+)
@@ -2371,12 +2667,14 @@ int CEngine::ParseCall(STR* pLine, STR macroname)
 						return 1;
 					}
 					Type=CT_REGISTER;
+					*pLine=old;								// return to Rx
+					reg=GrabLabel(pLine);					// grab register
 				}
 			}
-			pLine=old;										// not a register, restore old pointer
+			*pLine=old;										// not a register, restore old pointer
 		}
 
-		if(old==pLine)										// not a register, check if pointer
+		if(Type!=CT_REGISTER)								// not a register, check if pointer
 		{
 			name1=GrabLabel(pLine);
 			pLabel1=g_Symbols.FindLabel(name1,1);			// check labels  TODO ajust scope parameter
@@ -2405,7 +2703,7 @@ int CEngine::ParseCall(STR* pLine, STR macroname)
 				proc=name2;
 				ptr=name1;
 			}
-			else												// ptr to a regular proc
+			else											// ptr to a regular proc
 			{
 				Type=CT_INDIRECT;
 				pProc=(CProc*)pLabel1;
@@ -2419,64 +2717,448 @@ int CEngine::ParseCall(STR* pLine, STR macroname)
 			return 1;
 	}
 
-	// TODO: what if label is not a proc but a ptr to a proc (no calltype set) ?
-	if((pProc==NULL)||(pProc->m_pCalltype==NULL)||(((CCalltype*)pProc->m_pCalltype)->m_pCaller==NULL))	// check if calling macro defined
+	if(pProc==NULL)											// no specific proc named
 	{
-			g_Log.Error("No such CALL for this PROC",ERR_ENDLINE);
+		if(cast==NULL)										// make sure we have a calling type
+		{
+			g_Log.Error("A (cast) is requested",ERR_ENDLINE);
 			return 1;
-	}
-	for(pMac=((CCalltype*)pProc->m_pCalltype)->m_pCaller;pMac!=NULL;pMac=pMac->m_pNext)	// find the right one
-	{
-		if(strcmp(pMac->m_Name,macroname)==0) break;			// found
-	}
-	if(pMac==NULL)												// not found
-	{
-			g_Log.Error("No such CALL for this PROC",ERR_ENDLINE);
+		}
+		pNode=g_Symbols.Calltypes.find(cast);				// see if it exists
+		if(pNode==NULL)
+		{
+			g_Log.Error("PROC calling type does not exist",ERR_ENDLINE);
 			return 1;
+		}
+		pCalltype=(CCalltype*)pNode->payload;
+		if(pCalltype->m_pCaller==NULL)						// check if calling macro defined
+		{
+				g_Log.Error("No such CALL for this calling type",ERR_ENDLINE);
+				return 1;
+		}
+		for(pMac=pCalltype->m_pCaller;pMac!=NULL;pMac=pMac->m_pNext)	// find the right one
+		{
+			if(strcmp(pMac->m_Name,macroname)==0) break;	// found
+		}
+		if(pMac==NULL)										// not found
+		{
+				g_Log.Error("No such CALL for this PROC",ERR_ENDLINE);
+				return 1;
+		}
+	}
+	else
+	{
+		if((pProc->m_pCalltype==NULL)||(pProc->m_pCalltype->m_pCaller==NULL))	// check if calling macro defined
+		{
+				g_Log.Error("No such CALL for this PROC",ERR_ENDLINE);
+				return 1;
+		}
+		for(pMac=pProc->m_pCalltype->m_pCaller;pMac!=NULL;pMac=pMac->m_pNext)	// find the right one
+		{
+			if(strcmp(pMac->m_Name,macroname)==0) break;			// found
+		}
+		if(pMac==NULL)												// not found
+		{
+				g_Log.Error("No such CALL for this PROC",ERR_ENDLINE);
+				return 1;
+		}
 	}
 	
-	*pLine=params;												// restore initial ptr
+	pLabel1=g_Symbols.FindLabel("_P_FLAGS",0);					// see if label already exists
+	if(pLabel1==NULL)											// not yet
+	{
+		pLabel1=new CLabel("_P_FLAGS",NULL,NULL);				// create label object
+		g_Symbols.Labels.insert("_P_FLAGS",(PTR)pLabel1);		// register it
+	}
+	pLabel1->m_Value=Flags;
+
+	pLabel1=g_Symbols.FindLabel("_C_TYPE",0);					// see if label already exists
+	if(pLabel1==NULL)											// not yet
+	{
+		pLabel1=new CLabel("_C_TYPE",NULL,NULL);				// create label object
+		g_Symbols.Labels.insert("_C_TYPE",(PTR)pLabel1);		// register it
+	}
+	pLabel1->m_Value=Type;
+
+	m_PassParams.Reset(3);										// reset special macros
+	m_ImmedData.Reset(3);
+	m_GetRetval.Reset(3);
+	if(**pLine=='(')											// arguments passed after proc name
+	{
+		(*pLine)++;												// skip the ( sign
+		SkipSeps(pLine," \t\n");									// and any spaces	
+
+
+		for(pChain=pProc->m_pParams;**pLine&&pChain;pChain=pChain->m_pNext)		// process comma-separated list of arguments and parameter chain
+		{
+			if(**pLine=='@')
+			{
+				(*pLine)++;										// skip the @ sign
+				name1=GrabLabel(pLine);							// grab name
+				SkipSeps(pLine,", \t");							// skip , and separators
+				if(name1==NULL) break;							// no more
+
+				pLabel1=g_Symbols.FindLabel(name1,1);			// find the label, within scope
+				free(name1);
+				if(pLabel1==NULL)								// not found
+				{
+					g_Log.Error("Argument not found upon calling",ERR_WARNING);
+					break;
+				}
+				if(!pChain)										// no more parameters declared
+				{
+					g_Log.Error("Too many arguments upon calling",ERR_WARNING);
+					break;
+				}
+				if((pChain->m_pLabel)&&(pChain->m_pLabel->m_pType)&&(pLabel1->m_pType))	// safety check
+				{
+					if((res=pChain->m_pLabel->Compat(pLabel1))>0)
+					{
+						g_Log.Error("Argument vs parameter mismatch upon calling",ERR_WARNING);
+						if(res>0x04) continue;					// next argument
+					}
+					for(i=0;i<min(pLabel1->m_Size,pChain->m_pLabel->m_Size)-1;i+=2)
+					{											// issue MOV statement
+						s=_strcata(" MOV @",pLabel1->m_Name);		
+						s=_strcata(s,"+");
+						_itoa(i,buf,10);
+						s=_strcata(s,buf);
+						s=_strcata(s,",@");
+						s=_strcata(s,pChain->m_pLabel->m_Name);
+						s=_strcata(s,"+");
+						s=_strcata(s,buf);
+						m_PassParams.AppendLine(s);
+					}
+					if(i<min(pLabel1->m_Size,pChain->m_pLabel->m_Size))	// uneven number of bytes
+					{											// issue MOVB statement
+						s=_strcata(" MOVB @",pLabel1->m_Name);		
+						s=_strcata(s,"+");
+						_itoa(i,buf,10);
+						s=_strcata(s,buf);
+						s=_strcata(s,",@");
+						s=_strcata(s,pChain->m_pLabel->m_Name);
+						s=_strcata(s,"+");
+						s=_strcata(s,buf);
+						m_PassParams.AppendLine(s);
+					}
+				}
+			}
+			else if(**pLine=='R')								// argument is a register
+			{
+				name1=GrabLabel(pLine);							// grab register name
+				SkipSeps(pLine,", \t");							// skip , and separators
+				s=_strcata(" MOV ",name1);						// can only be one word
+				s=_strcata(s,",@");
+				s=_strcata(s,pChain->m_pLabel->m_Name);
+				m_PassParams.AppendLine(s);
+				if(name1) free(name1);
+			}
+			else if((**pLine=='"')||(**pLine=='\'')||(**pLine=='`')) // argument is a string
+			{
+				delimiter[0]=**pLine;
+				name1=GrabString(pLine);						// grab string
+				SkipSeps(pLine,", \t");							// skip , and separators
+				size=min((int)strlen(name1),pChain->m_pLabel->m_Size);
+				if((int)strlen(name1)>size)
+				{
+					name1[size]=0x00;							// truncate if too big
+					g_Log.Error("String constant too big, truncated",ERR_WARNING);
+				}
+				s=_strcata(" TEXT ",delimiter);
+				s=_strcata(s,name1);
+				s=_strcata(s,delimiter);
+				m_ImmedData.AppendLine(s);
+				if(size&0x0001)
+					m_ImmedData.AppendLine(" EVEN");
+				for(i=0;i<size-1;i+=2,immed+=2)
+				{												// issue MOV statement
+					_itoa(immed,buf,10);
+					s=_strcata(" MOV @IMD+",buf);		
+					s=_strcata(s,",@");
+					s=_strcata(s,pChain->m_pLabel->m_Name);
+					s=_strcata(s,"+");
+					_itoa(i,buf,10);
+					s=_strcata(s,buf);
+					m_PassParams.AppendLine(s);
+				}
+				if(i<size)										// uneven number of bytes
+				{												// issue MOVB statement
+					_itoa(immed,buf,10);
+					s=_strcata(" MOVB @IMD+",buf);		
+					s=_strcata(s,",@");
+					s=_strcata(s,pChain->m_pLabel->m_Name);
+					s=_strcata(s,"+");
+					_itoa(i,buf,10);
+					s=_strcata(s,buf);
+					m_PassParams.AppendLine(s);
+					immed+=2;									// even was issued before
+				}
+				if(name1) free(name1);
+			}
+			else												// argument is immediate value
+			{
+				name2=*pLine;
+				FindSeps(pLine,",)");
+				name1=_strclip(name2,*pLine);					// isolate argument
+				s=_strcata(" DATA ",name1);						// issue DATA declaration statement
+				m_ImmedData.AppendLine(s);
+				if(name1) free(name1);
+				SkipSeps(pLine,", \t");							// skip , and separators
+				_itoa(immed,buf,10);							// issue one MOV to copy data
+				s=_strcata(" MOV @IMD+",buf);		
+				s=_strcata(s,",@");
+				s=_strcata(s,pChain->m_pLabel->m_Name);			// only one word of data
+				m_PassParams.AppendLine(s);
+				immed+=2;
+
+			}
+		} // param loop
+		if(immed>0)
+		{
+			m_PassParams.AppendLine(" JMP OVERIM");
+			m_PassParams.AppendLine("IMD IMMEDATA");
+			m_PassParams.AppendLine("OVERIM");
+		}
+
+		FindSeps(pLine,")");									// find end of parameter list
+		(*pLine)++;												// skip it
+	} // params
+
+	while(**pLine==',')											// return value expected
+	{
+		(*pLine)++;												// skip the , comma
+		SkipSeps(pLine," \t\n");									// and any spaces	
+
+		if(pProc->m_pRetval==NULL)
+		{
+			g_Log.Error("No RETVAL defined for this PROC",ERR_ENDLINE);
+			break;
+		}
+
+		if(**pLine=='@')
+		{
+			(*pLine)++;											// skip the @ sign
+			name1=GrabLabel(pLine);								// grab destination label
+			if(name1==NULL)
+			{
+				g_Log.Error("Destination label not found",ERR_WARNING);
+				break;
+			}
+			pLabel1=g_Symbols.FindLabel(name1,1);				// find the label, within scope
+			free(name1);
+			if(pLabel1==NULL)									// not found
+			{
+				g_Log.Error("Destination label not found",ERR_WARNING);
+				break;
+			}
+
+			for(i=0;i<min(pLabel1->m_Size,pProc->m_pRetval->m_Size)-1;i+=2)
+			{													// issue MOV statement
+				s=_strcata(" MOV @",pProc->m_pRetval->m_Name);		
+				s=_strcata(s,"+");
+				_itoa(i,buf,10);
+				s=_strcata(s,buf);
+				s=_strcata(s,",@");
+				s=_strcata(s,pLabel1->m_Name);
+				s=_strcata(s,"+");
+				s=_strcata(s,buf);
+				m_GetRetval.AppendLine(s);
+			}
+			if(i<min(pLabel1->m_Size,pProc->m_pRetval->m_Size))	// uneven number of bytes
+			{													// issue MOVB statement
+				s=_strcata(" MOVB @",pLabel1->m_Name);		
+				s=_strcata(s,"+");
+				_itoa(i,buf,10);
+				s=_strcata(s,buf);
+				s=_strcata(s,",@");
+				s=_strcata(s,pLabel1->m_Name);
+				s=_strcata(s,"+");
+				s=_strcata(s,buf);
+				m_GetRetval.AppendLine(s);
+			}
+		}
+		else if(**pLine=='R')									// destination is register
+		{
+			name1=GrabLabel(pLine);								// grab regiser name
+			s=_strcata(" MOV @",pProc->m_pRetval->m_Name);		// can only be one word
+			s=_strcata(s,",");
+			s=_strcata(s,name1);
+			m_GetRetval.AppendLine(s);
+		}
+		else
+		{
+			g_Log.Error("Illegal destination for return value",ERR_WARNING);
+		}
+		break;
+	}
+
+	pLine=params;												// restore initial ptr
 	if(pMac->Invoke(NULL,*pLine)>0)								// invoke macro
 	{															// an error occured
 		g_Log.Error("CALL macro invocation error",ERR_ENDLINE);
 		return 0;
 	}
 
-
-	pLabel1=g_Symbols.FindLabel("$P_FLAGS",0);					// see if label already exists
-	if(pLabel1==NULL)											// not yet
-	{
-		pLabel1=new CLabel("$P_FLAGS",NULL,NULL);				// create label object
-		g_Symbols.Labels.insert("$P_FLAGS",(PTR)pLabel1);		// register it
-	}
-	pLabel1->m_Value=Flags;
-
-	pLabel1=g_Symbols.FindLabel("$C_TYPE",0);					// see if label already exists
-	if(pLabel1==NULL)											// not yet
-	{
-		pLabel1=new CLabel("$C_TYPE",NULL,NULL);				// create label object
-		g_Symbols.Labels.insert("$C_TYPE",(PTR)pLabel1);		// register it
-	}
-	pLabel1->m_Value=Type;
-
-
-	pMac->SetParam('N',proc);									// assing macro parameters (overwrite if needed)
+	if(proc) pMac->SetParam('N',proc);							// assing macro parameters (overwrite if needed)
 	if(ptr) pMac->SetParam('P',ptr);
 	if(obj) pMac->SetParam('O',obj);
+	if(reg) pMac->SetParam('R',reg);
 
 	return Parse(pMac,NULL);									// recursive call to process the macro body
 }
 
+//--------------------------------------------------------
+// Grab return value in epilog	PUTRETVAL
+//--------------------------------------------------------
+int CEngine::PutRetval(STR label, STR keyword, STR* pLine)
+{
+	STR name1;
+	STR name2;
+	STR s;
+	CLabel* pLabel1;
+	int i,immed=0,size;
+	char* buf="123456";
+	char delimiter[]=" ";
+
+	m_PutRetval.Reset(3);										// forgrt current body
+	m_ImmedData.Reset(3);
+
+	if(g_Symbols.pCurProc->m_pRetval==NULL)
+	{
+		g_Log.Error("No RETVAL defined for this PROC",ERR_WARNING);
+		return 0;
+	}
+
+	if(**pLine=='@')
+	{
+		(*pLine)++;												// skip the @ sign
+		name1=GrabLabel(pLine);									// grab source label
+		if(name1==NULL)
+		{
+			g_Log.Error("Source label not found",ERR_WARNING);
+			return 0;
+		}
+		pLabel1=g_Symbols.FindLabel(name1,1);					// find the label, within scope
+		free(name1);
+		if(pLabel1==NULL)										// not found
+		{
+			g_Log.Error("Source label not found",ERR_WARNING);
+			return 0;
+		}
+
+		for(i=0;i<min(pLabel1->m_Size,g_Symbols.pCurProc->m_pRetval->m_Size)-1;i+=2)
+		{														// issue MOV statement
+			s=_strcata(" MOV @",pLabel1->m_Name);		
+			s=_strcata(s,"+");
+			_itoa(i,buf,10);
+			s=_strcata(s,buf);
+			s=_strcata(s,",@");
+			s=_strcata(s,g_Symbols.pCurProc->m_pRetval->m_Name);
+			s=_strcata(s,"+");
+			s=_strcata(s,buf);
+			m_PutRetval.AppendLine(s);
+		}
+		if(i<min(pLabel1->m_Size,g_Symbols.pCurProc->m_pRetval->m_Size))		// uneven number of bytes
+		{														// issue MOVB statement
+			s=_strcata(" MOVB @",pLabel1->m_Name);		
+			s=_strcata(s,"+");
+			_itoa(i,buf,10);
+			s=_strcata(s,buf);
+			s=_strcata(s,",@");
+			s=_strcata(s,g_Symbols.pCurProc->m_pRetval->m_Name);
+			s=_strcata(s,"+");
+			s=_strcata(s,buf);
+			m_PutRetval.AppendLine(s);
+		}
+	}
+	else if(**pLine=='R')										// destination is register
+	{
+		name1=GrabLabel(pLine);									// grab regiser name
+		s=_strcata(" MOV ",name1);						
+		s=_strcata(s,",");
+		s=_strcata(s,g_Symbols.pCurProc->m_pRetval->m_Name);		// can only be one word
+		s=_strcata(s,name1);
+		m_PutRetval.AppendLine(s);
+	}
+	else if((**pLine=='"')||(**pLine=='\'')||(**pLine=='`'))	// argument is a string
+	{
+		delimiter[0]=**pLine;
+		name1=GrabString(pLine);								// grab string
+		SkipSeps(pLine,", \t");									// skip , and separators
+		size=min((int)strlen(name1),g_Symbols.pCurProc->m_pRetval->m_Size);
+		if((int)strlen(name1)>size)
+		{
+			name1[size]=0x00;									// truncate if too big
+			g_Log.Error("String constant too big, truncated",ERR_WARNING);
+		}
+		s=_strcata(" TEXT ",delimiter);							// append string to immediate macro
+		s=_strcata(s,name1);
+		s=_strcata(s,delimiter);
+		m_ImmedData.AppendLine(s);
+		if(size&0x0001)
+			m_ImmedData.AppendLine(" EVEN");
+		for(i=0;i<size-1;i+=2,immed+=2)
+		{														// issue MOV statement
+			_itoa(immed,buf,10);
+			s=_strcata(" MOV @IMDR+",buf);		
+			s=_strcata(s,",@");
+			s=_strcata(s,g_Symbols.pCurProc->m_pRetval->m_Name);
+			s=_strcata(s,"+");
+			_itoa(i,buf,10);
+			s=_strcata(s,buf);
+			m_PutRetval.AppendLine(s);
+		}
+		if(i<size)										// uneven number of bytes
+		{												// issue MOVB statement
+			_itoa(immed,buf,10);
+			s=_strcata(" MOVB @IMDR+",buf);		
+			s=_strcata(s,",@");
+			s=_strcata(s,g_Symbols.pCurProc->m_pRetval->m_Name);
+			s=_strcata(s,"+");
+			_itoa(i,buf,10);
+			s=_strcata(s,buf);
+			m_PutRetval.AppendLine(s);
+			immed+=2;									// even was issued before
+		}
+		if(name1) free(name1);
+	}
+	else												// argument is immediate value
+	{
+		name2=*pLine;
+		FindSeps(pLine,",)  \t");
+		name1=_strclip(name2,*pLine);					// isolate argument
+		if(*name1==0) return 0;							// no return value
+		s=_strcata(" DATA ",name1);						// issue DATA declaration statement
+		m_ImmedData.AppendLine(s);
+		if(name1) free(name1);
+		SkipSeps(pLine,", \t");							// skip , and separators
+		_itoa(immed,buf,10);							// issue one MOV to copy data
+		s=_strcata(" MOV @IMDR+",buf);		
+		s=_strcata(s,",@");
+		s=_strcata(s,g_Symbols.pCurProc->m_pRetval->m_Name);	// only one word of data
+		m_PutRetval.AppendLine(s);
+		immed+=2;
+	}
+	
+	if(immed>0)											// issue immediate data if needed
+	{
+		m_PutRetval.AppendLine(" JMP RETIMM");
+		m_PutRetval.AppendLine("IMDR IMMEDATA");
+		m_PutRetval.AppendLine("RETIMM");
+	}
+	m_PutRetval.Invoke(NULL,"");
+	return Parse(&m_PutRetval,NULL);					// process newly created macro body
+}
+
+
 // TODO: for all labels, store type in m_pType 
 
+// TODO: labels shared by all macros within CALLDEF use _LABEL names
+// TODO: pass procname as param for epilogs and prolog
 
-// TODO: PROC* store calling type in m_pType (casted) set LF_PROC flag
-
-// TODO: provide assembly-time flag with proc type
-// TODO: labels shared by all macros within CALLDEF
-// TODO: parameter passing PARAM PAR1,PAR2   CALL PROC1(LAB1,LAB2),RET1 (expand temporary macro)
-// TODO: return value(s)  RETVAL RET1		RETURN VAL1
 // TODO: check USES upon procedure call, issue warning if BL
+
+// TODO: distinguish command errors from end of file, move to next line if error
 
 /*  TODO: commands for classes
 CLASS
@@ -2593,4 +3275,12 @@ CLabel* CEngine::DataLabel(STR Name, CType* pType)
 		return pLabel;
 	}
 	else return CodeLabel(Name,pType);							// not in VAR, use current code segment
+}
+
+void CEngine::Reset()
+{
+	m_PassParams.m_Invocations=0;							// reset invocation counter
+	m_GetRetval.m_Invocations=0;						
+	m_PutRetval.m_Invocations=0;						
+	m_ImmedData.m_Invocations=0;						
 }

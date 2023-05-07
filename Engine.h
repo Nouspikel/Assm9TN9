@@ -7,53 +7,58 @@
 class CEngine: public CParser
 {
 public:
-	CLabel* DataLabel(STR Name, CType* pType);
-	CLabel* CodeLabel(STR Name, CType* pType);
-	int ParseCall(STR* pLine, STR macroname);
-	~CEngine();
-	int m_InCalldef;
-	int Enum(STR label, STR cmd, STR* pLine);
-	int Class(STR label, STR cmd, STR* pLine);
-	int m_Depth;
-	int m_Recursivity;
-	CValue ResolveName(STR* pLine, int digits=4);
-	int m_Flags;
 	CEngine();												// constructor
+	~CEngine();
+	void Reset();											// reset macro invocation counters (for next pass)
 	int Parse(CMacro *pMacro, STR filename);				// main parsing routine
 	int Command(STR label, STR cmd, PTR value, STR* pLine);	// command dispatcher
-
-	int Include(STR label, STR cmd, STR* pLine);
-	int Alias(STR label, STR cmd, STR* pLine);
-	int Macro(STR label, STR cmd, STR* pLine);
-	int Typdef(STR label, STR cmd, STR* pLine);
-	int Size(STR label, STR cmd, STR* pLine);
-	int Align(STR label, STR cmd, STR* pLine);
-	int Demand(STR label, STR cmd, STR* pLine);
-	int Forbid(STR label, STR cmd, STR* pLine);
-	int Allow(STR label, STR cmd, STR* pLine);
-	int EndType(STR label, STR cmd, STR* pLine);
-	int EndBlock(STR label, STR cmd, STR* pLine);
-	int Struct(STR label, STR cmd, STR* pLine);
-	int Segment(STR label, STR cmd, STR* pLine);
-	int SegEnd(STR label, STR cmd, STR* pLine);
-	int Proc(STR label, STR cmd, STR* pLine);
-	int EndProc(STR label, STR cmd, STR* pLine);
-	int VarCte(STR label, STR cmd, STR* pLine);
-	int Rorg(STR label, STR cmd, STR* pLine);
-	int Aorg(STR label, STR cmd, STR* pLine);
-	int Even(STR label, STR cmd, STR* pLine);
-	int Def(STR label, STR cmd, STR* pLine);	
-	int Ref(STR label, STR cmd, STR* pLine);
-	int Uses(STR label, STR keyword, STR* pLine);
-	int Ifs(STR label, STR keyword, STR* pLine);
-	int CallDef(STR label, STR keyword, STR* pLine);
-
+	CLabel* DataLabel(STR Name, CType* pType);				// handle data label
+	CLabel* CodeLabel(STR Name, CType* pType);				// handle code label
+	CLabel* MakeLabel(STR Name, CType* pType, STR scope);	// create label with a scope
+	int ParseCall(STR* pLine, STR macroname);				// parse a proc call
 	int DeclareData(STR label, STR opcode,PTR payload, STR* pLine);		// data declaration
 	int DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine);
 	int InitData(CType* pType, int grain, STR* pLine, int inarray=0, int isptr=0);		// data initialization on declaration line
 	int InitArray(STR* pLine, CLabel* pLabel, int ofptrs);
+	CValue ResolveName(STR* pLine, int digits=4);			// resolve label name (override CParser)
 
-	CLabel* MakeLabel(STR Name, CType* pType, STR scope);	// create label with a scope
+	int m_InCalldef;										// flag: inside a calltype def
+	int m_Depth;											// nesting level for macros/source file
+	int m_Recursivity;										// maximum nesting level
+	int m_Flags;											// flags for data declaration (VAR, CTE, etc.)
+
+	int Alias(STR label, STR cmd, STR* pLine);				// various commands
+	int Align(STR label, STR cmd, STR* pLine);
+	int Allow(STR label, STR cmd, STR* pLine);
+	int Aorg(STR label, STR cmd, STR* pLine);
+	int CallDef(STR label, STR keyword, STR* pLine);
+	int Class(STR label, STR cmd, STR* pLine);
+	int Clone(STR label, STR cmd, STR* pLine);
+	int Def(STR label, STR cmd, STR* pLine);	
+	int Demand(STR label, STR cmd, STR* pLine);
+	int EndBlock(STR label, STR cmd, STR* pLine);
+	int EndProc(STR label, STR cmd, STR* pLine);
+	int EndType(STR label, STR cmd, STR* pLine);
+	int Enum(STR label, STR cmd, STR* pLine);
+	int Even(STR label, STR cmd, STR* pLine);
+	int Forbid(STR label, STR cmd, STR* pLine);
+	int Ifs(STR label, STR keyword, STR* pLine);
+	int Include(STR label, STR cmd, STR* pLine);
+	int Macro(STR label, STR cmd, STR* pLine);
+	int Params(STR label, STR cmd, STR* pLine);
+	int Proc(STR label, STR cmd, STR* pLine);
+	int PutRetval(STR label, STR cmd, STR* pLine);
+	int Ref(STR label, STR cmd, STR* pLine);
+	int Retval(STR label, STR cmd, STR* pLine);
+	int Rorg(STR label, STR cmd, STR* pLine);
+	int SegEnd(STR label, STR cmd, STR* pLine);
+	int Segment(STR label, STR cmd, STR* pLine);
+	int Size(STR label, STR cmd, STR* pLine);
+	int Struct(STR label, STR cmd, STR* pLine);
+	int Typdef(STR label, STR cmd, STR* pLine);
+	int Uses(STR label, STR keyword, STR* pLine);
+	int VarCte(STR label, STR cmd, STR* pLine);
+
 //	CLabel* FindLabel(STR Name, STR Context);				// find a label within a scope
 //	STR ScopeLabel(STR Name, int macronumber);				// generate label name with scope (proc and macro)
 
@@ -68,6 +73,10 @@ protected:
 	int m_MacroNumber;										// unique identifier for each macro expansion (for labels)
 	int m_AnonymousNb;										// unique identifier for each occurence of the $$ anonymous label
 	int m_InMacro;											// flag: inside macro body
+	CMacro m_PassParams;									// special macro for parameter passing
+	CMacro m_GetRetval;										// special macro to get return value (in caller)
+	CMacro m_PutRetval;										// special macro to set return value (in epilog)
+	CMacro m_ImmedData;										// special macro for immediate parameters
 private:
 	CChain* m_pCallerChain;									// chain of calling macro names, stored as labels
 };

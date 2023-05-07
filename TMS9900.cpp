@@ -129,6 +129,7 @@ int CTMS9900::Assemble(int value,STR* pLine)
 			break;
 		case 1:												// 2 global operands
 			size=OperandSize(pLine);
+			FindSeps(pLine,",");
 			SkipSeps(pLine,",");
 			size+=OperandSize(pLine);
 			g_Symbols.pCurSeg->m_PC+=size+2;				// update PC
@@ -391,13 +392,13 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 		else
 		{
 			val.Value=g_Symbols.pCurSeg->m_PC;				// $ alone means current counter
-			val.Flags=g_Symbols.pCurSeg->m_Number;
+			val.Flags=(g_Symbols.pCurSeg->m_Number&VF_SEGMASK);	// segment it belongs to
 			return val;
 		}
 	}
 	else
 	{
-		label=GrabLabel(pLine);								// isolate label name
+		label=GrabLabel(pLine,"@");							// isolate label name
 		if(!label) return val;								// error: end of line or malloc error
 	}
 
@@ -425,7 +426,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 	}
 	SkipSeps(pLine," \t");									// skip spaces
 	val.Value=pLabel->m_Value;								// get value 
-	
+
 	if(pLabel->m_pSegment)									// unless it's an EQU label
 	{
 		val.Flags|=(pLabel->m_pSegment->m_Number&VF_SEGMASK);			// add segment number

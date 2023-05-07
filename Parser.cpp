@@ -36,10 +36,10 @@ STR CParser::GrabLabel(STR* pLine, STR extra)
 	STR line=*pLine;										// remember start point
 	STR valid;
 
-	if(strchr(" \t",**pLine)) return _strndup(line,0);		// return empty string			
+	if(strchr("  \t",**pLine)) return _strndup(line,0);		// return empty string			
 
 	if(extra)
-		valid=strcat(Valid,extra);
+		valid=_strcata(Valid,extra);
 	else
 		valid=Valid;
 
@@ -69,7 +69,7 @@ STR CParser::GrabString(STR* pLine,int quoted)
 
 	if(quoted)
 	{
-		FindSeps(pLine,"\"'");								// find a delimiter
+		FindSeps(pLine,"\"'`");								// find a delimiter
 		delimiter[0]=**pLine;								// memorize it
 		old=++(*pLine);										// skip it
 	}
@@ -92,7 +92,10 @@ CValue CParser::EvalTerm(STR* pLine, int digits)
 	CValue val;
 
 	if(**pLine==0)
-		 ;													// error invalid number
+	{
+		g_Log.Error("Premature end of line",ERR_WARNING);
+		return val;											// arbitrarily return EQU 0
+	}
 
 	switch(**pLine)											// remember unary operator
 	{
@@ -176,18 +179,20 @@ CValue CParser::EvalTerm(STR* pLine, int digits)
 	case '-':												// negation
 		if(-(val.Value&0xFFFF)>(0x01<<(digits*4)))			// range checking
 			g_Log.Error("Number too small",ERR_MISCODE);
-		if(val.Value&VF_REF)
+		else if(val.Flags&VF_REF)
 			g_Log.Error("No math allowed on REF labels",ERR_MISCODE);
-		else if(val.Value&VF_RELOC)
+		else if(val.Flags&VF_RELOC)
 			g_Log.Error("No math allowed on relocatable labels",ERR_MISCODE);
-		val.Value=-val.Value;
+		else
+			val.Value=-val.Value;
 		break;
 	case '~':												// bitwise inversion
-		if(val.Value&VF_REF)
+		if(val.Flags&VF_REF)
 			g_Log.Error("No math allowed on REF labels",ERR_MISCODE);
-		else if(val.Value&VF_RELOC)
+		else if(val.Flags&VF_RELOC)
 			g_Log.Error("No math allowed on relocatable labels",ERR_MISCODE);
-		val.Value=val.Value^0xFFFF;		
+		else
+			val.Value=val.Value^0xFFFF;		
 		break;
 	}
 

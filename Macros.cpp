@@ -90,34 +90,88 @@ extern CLogfile g_Log;
 //----------------------------------------------------------------------------------
 CMacro::CMacro()
 {
-	m_Name=NULL;										// init all strings as NULL ptr
-	for(int i=0;i<=35;i++)
-	{
-		m_Param[i]=NULL;
-		m_Sep[i]=NULL;
-		m_Default[i]=NULL;
-		m_Order[i]=i;									// ordered numerically
-	}
+	m_Name=NULL;									// init all strings as NULL ptr
 	m_Body=NULL;
 	m_Invocations=0;
 	m_pNext=NULL;
+	for(int i=0;i<=35;i++)
+	{
+		m_Param[i]=NULL;							// in case it will be reused
+		m_Sep[i]=NULL;
+		m_Default[i]=NULL;
+		m_Order[i]=i;								// ordered numerically
+	}
 }
+
+
+//----------------------------------------------------------------------------------
+// Copy constructor
+//----------------------------------------------------------------------------------
+CMacro::CMacro(CMacro* pMac)
+{
+	int i;
+
+	m_Name=NULL;									// init all strings as NULL ptr
+	m_Body=NULL;
+	m_Invocations=0;
+	m_pNext=NULL;
+	for(i=0;i<=35;i++)
+	{
+		m_Param[i]=NULL;							// in case it will be reused
+		m_Sep[i]=NULL;
+		m_Default[i]=NULL;
+		m_Order[i]=i;								// ordered numerically
+	}
+	if(pMac==NULL) return;							// safety check
+
+	if(pMac->m_Name) m_Name=_strdup(pMac->m_Name);	// copy existing variables into new strings
+	if(pMac->m_Body) m_Body=_strdup(pMac->m_Body);
+
+	for(i=0;i<=35;i++)
+	{
+		if(pMac->m_Param[i]) m_Param[i]=_strdup(pMac->m_Param[i]);
+		if(pMac->m_Sep[i]) m_Sep[i]=_strdup(pMac->m_Sep[i]);
+		if(pMac->m_Default[i]) m_Default[i]=_strdup(pMac->m_Default[i]);
+	}
+}
+
 
 //----------------------------------------------------------------------------------
 // Destructor
 //----------------------------------------------------------------------------------
 CMacro::~CMacro()
 {
-	if(m_Name) free(m_Name);							// free all strings that were used
-	for(int i=0;i<35;i++)
-	{
-		if(m_Param[i]) free(m_Param[i]);
-		if(m_Sep[i]) free(m_Sep[i]);
-		if(m_Default[i]) free(m_Default[i]);
-	}
-	if(m_Body) free(m_Body);
+	if(m_Name) free(m_Name);							// free name							
+	Reset(3);											// free all strings that were used											
 
 }
+
+//----------------------------------------------------------------------------------
+// Reset content (1=body, 2=params, 3=both)
+//----------------------------------------------------------------------------------
+void CMacro::Reset(int what)
+{
+	if((what&0x01)&&(m_Body))							// free body text
+	{
+		free(m_Body);
+		m_Body=NULL;
+	}
+
+	if(what&0x02)										// free parameters
+	{
+		for(int i=0;i<=35;i++)
+		{
+			if(m_Param[i]) free(m_Param[i]);
+			if(m_Sep[i]) free(m_Sep[i]);
+			if(m_Default[i]) free(m_Default[i]);
+			m_Param[i]=NULL;							// in case it will be reused
+			m_Sep[i]=NULL;
+			m_Default[i]=NULL;
+			m_Order[i]=i;								// ordered numerically
+		}
+	}
+}
+
 
 //----------------------------------------------------------------------------------
 // Macro declaration line
@@ -131,7 +185,7 @@ int CMacro::Declare(STR name, STR params)
 
 	m_Name=_strdup(name);								// set name
 
-	if((!params)||(*params==0)) return 0;								// no parameters
+	if((!params)||(*params==0)) return 0;				// no parameters
 
 		// parameters declared by name
 
@@ -481,7 +535,7 @@ STR CMacro::AppendLine(CSTR line)
 	STR temp;
 
 	temp=_strcata(m_Body,line);							// point at start of updated m_Body
-	if(!temp) return m_Body;							// this is bad: malloc error
+	if(!temp) return m_Body;							// this is bad (malloc error), stay unchanged
 
 	if(m_Body) free(m_Body);							// free previous copy
 	m_Body=_strcata(temp,"\n");							// append line separator
@@ -527,7 +581,7 @@ CCalltype::~CCalltype()
 //--------------------------------------------------------
 // Insert a macro into a chain
 //--------------------------------------------------------
-void CCalltype::Add(CMacro* pMacro, int type)
+CMacro* CCalltype::Add(CMacro* pMacro, int type, STR name)
 {
 	CMacro* pMac;
 
@@ -535,29 +589,74 @@ void CCalltype::Add(CMacro* pMacro, int type)
 	{
 	case 0:														// PROLOG
 		m_pProlog=pMacro;
-		break;
+		return pMacro;
 	case 1:														// CALLER
 		if(m_pCaller==NULL)
 		{														// none yet
 			m_pCaller=pMacro;									// start chain
+			return pMacro;
 		}
 		else													// there are others										
 		{
-			for(pMac=m_pCaller;pMac->m_pNext!=NULL;pMac=pMac->m_pNext);	// find end of chain
-			pMac->m_pNext=pMacro;								// append this one
+			for(pMac=m_pCaller;pMac!=NULL;pMac=pMac->m_pNext)	// see if it already exists
+			{
+				if(strcmp(pMac->m_Name,name)==0)				// found it
+					return pMac;
+			}
+			if(pMacro) pMac->m_pNext=pMacro;					// not found: append this one
+			return pMacro;
 		}
 		break;
 	case 2:														// EPILOG
 		if(m_pEpilog==NULL)
 		{														// none yet
 			m_pEpilog=pMacro;									// start chain
+			return pMacro;
 		}
 		else													// there are others										
 		{
-			for(pMac=m_pEpilog;pMac->m_pNext!=NULL;pMac=pMac->m_pNext);	// find end of chain
-			pMac->m_pNext=pMacro;								// append this one
+			for(pMac=m_pEpilog;pMac!=NULL;pMac=pMac->m_pNext)	// see if it already exists
+			{
+				if(strcmp(pMac->m_Name,name)==0)				// found it
+					return pMac;
+			}
+			if(pMacro) pMac->m_pNext=pMacro;					// not found: append this one
+			return pMacro;
 		}
 		break;
 	}
+	return NULL;
 }
+
+//--------------------------------------------------------
+// Find a macro by name
+//--------------------------------------------------------
+CMacro* CCalltype::Find(STR name, int type)
+{
+	CMacro* pMac;
+
+	switch(type)
+	{
+	case 0:														// PROLOG
+		return m_pProlog;
+	case 1:														// CALLER
+		if(m_pCaller==NULL) return NULL;
+		for(pMac=m_pCaller;pMac!=NULL;pMac=pMac->m_pNext)		// see if it already exists
+		{
+			if(strcmp(pMac->m_Name,name)==0)					// found it
+				return pMac;
+		}
+		return NULL;											// not found
+	case 2:														// EPILOG
+		if(m_pEpilog==NULL) return NULL;
+		for(pMac=m_pEpilog;pMac!=NULL;pMac=pMac->m_pNext)	// see if it already exists
+		{
+			if(strcmp(pMac->m_Name,name)==0)				// found it
+				return pMac;
+		}
+		return NULL;											// not found
+	}
+	return NULL;
+}
+
 

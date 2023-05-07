@@ -1,4 +1,5 @@
 class CLabel;				// forward declaration needed by CType
+class CCalltype;			// forward declaration needed by CLabel
 
 class CValue
 {
@@ -44,14 +45,15 @@ public:
 class CType
 {
 public:
+	int Compat(CType* pType);
 	STR m_Name;				// type name
 	int m_Size;				// size in bytes (0 = variable)
 	int m_Align;			// aligments (1,2,4...)
 	int m_Demand;			// flags that must be set for type matching
 	int m_Forbid;			// flags not accepted for type matching
 	int m_Allow;			// flags accepted for type matching (warning if mismatch)
-	short m_Dim[4];			// dimensions
-	int m_Dimensions;		// for arrays
+	int m_Dimensions;		// for arrays: number of dimensions
+	short m_Dim[4];			// for arrays: number of elements in each dimensions
 	CChain* m_pMembers;		// for structures and unions: list of member variables
 
 	CType();				// default constuctor
@@ -64,6 +66,7 @@ public:
 class CLabel
 {
 public:
+	int Compat(CLabel* pLab);
 	STR m_Name;				// label name
 	int m_Value;			// value
 	CType* m_pType;			// ptr to type
@@ -72,6 +75,7 @@ public:
 	int m_Size;				// total size
 	short m_Dim[4];			// dimensions	
 	CChain* m_pMembers;		// for structures and unions: list of member variables
+	CCalltype* m_pCalltype;	// calling type (for PROCs)
 
 	CLabel();				// default constructor
 	CLabel(STR name, CType* pType, CSegment* pSegment=NULL); // constructor with name, type and segment
@@ -86,7 +90,8 @@ class CProc : public CLabel
 public:
 	CProc(STR name, int type, int value);
 	int	m_Uses;				// writable registers
-	void* m_pCalltype;		// calling type
+	CChain* m_pParams;		// parameter list
+	CLabel* m_pRetval;		// return valus
 };
 
 class CClass: public CLabel

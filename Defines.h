@@ -22,13 +22,14 @@
 #define LF_STRUCT 256
 
 // object-oriented label flags
-#define LF_PUBLIC 64
-#define LF_PROTECTED 128	
-#define LF_PRIVATE 256
-#define LF_ABSTRACT 512
 #define LF_FINAL 1024
 #define LF_CLASS 2048
 #define LF_INTERFACE 4096
+#define LF_PUBLIC 8192
+#define LF_PROTECTED 16384	
+#define LF_PRIVATE 32768
+#define LF_ABSTRACT 512
+
 
 // Value flags
 #define VF_CONST 0x80000000

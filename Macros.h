@@ -17,6 +17,8 @@ protected:
 	STR m_Line;							// next body line to return with NextLine()
 	STR m_Label;						// label used upon invocation, to be expanded with first line
 public:
+	CMacro(CMacro* pMac);
+	void Reset(int what);
 	void SetParam(char name, STR content);
 	int m_Invocations;
 	STR m_Name;							// macro name
@@ -34,7 +36,8 @@ public:
 class CCalltype
 {
 public:
-	void Add(CMacro* pMacro, int type);
+	CMacro* Find(STR name, int type);
+	CMacro* Add(CMacro* pMacro, int type, STR name=NULL);
 	STR m_Name;							// type name
 	CMacro* m_pProlog;					// prolog macros (can only be one)
 	CMacro* m_pEpilog;					// list of epilog macros

@@ -128,6 +128,7 @@ int CScript::Assm(STR* pLine)
 	g_Output.Open(object);									// this also closes previous file
 	g_Output.m_AddCR=0;
 	g_Engine.Parse(NULL,source);							// pass 1
+	g_Engine.Reset();		
 	g_Symbols.SetPass(2);
 
 	g_Output.Header();

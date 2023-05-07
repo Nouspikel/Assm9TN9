@@ -98,7 +98,7 @@ CSymbols::~CSymbols()
 }
 
 //--------------------------------------------------------
-// Callback functions for destruction of objects linked in a tree
+// Callback functions for destruction/modification of objects linked in a tree
 //--------------------------------------------------------
 void CSymbols::ResetPC(CAVLnode* pNode, int i)
 {
@@ -128,7 +128,21 @@ void CSymbols::DeleteSegment(CAVLnode* pNode, int i)
 	if(pNode->payload)
 		delete (CSegment*)(pNode->payload);					// delete segment object
 }
+void CSymbols::ResetCalltype(CAVLnode* pNode, int i)
+{
+	CMacro* pMac;
+	CCalltype* pType=(CCalltype*)pNode->payload;
 
+	if(pType==NULL) return;
+
+	if(pType->m_pProlog) pType->m_pProlog->m_Invocations=0;		// reset number of invocations for prolog macro
+
+	for(pMac=pType->m_pEpilog;pMac!=NULL;pMac=pMac->m_pNext)	// ditto for list of epilog macros
+		pMac->m_Invocations=0;
+
+	for(pMac=pType->m_pCaller;pMac!=NULL;pMac=pMac->m_pNext)	// ditto for list of caller macros
+		pMac->m_Invocations=0;
+}
 //--------------------------------------------------------
 // Fix REF chain: each occurence points to the previous one
 //--------------------------------------------------------
@@ -316,4 +330,5 @@ void CSymbols::SetPass(int pass)
 	m_LastAnon=1;											// reset anonymous label #
 	Segments.TravelTree(ResetPC);							// reset segment PC
 	Macros.TravelTree(ResetMacro);							// reset macro invocation counter
+	Calltypes.TravelTree(ResetCalltype);					// reset macro invocation counter inside call typedef
 }

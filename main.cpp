@@ -20,8 +20,8 @@
 
 // Globals
 			
+CSymbols g_Symbols;				// Symbol repository (must appear before g_Engine)
 CEngine g_Engine;				// Command handler
-CSymbols g_Symbols;				// Symbol repository
 CTMS9900 g_Assm99;				// TMS9900 language 
 CObjectfile g_Output;			// Output tagged-object file 
 CLogfile g_Log;					// Output log file

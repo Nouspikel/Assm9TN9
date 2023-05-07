@@ -101,6 +101,8 @@ CProc::CProc(STR name, int mode, int value)
 	m_Value=value;
 	m_Uses=0xFFFF;											// all registers are usable by default
 	m_pCalltype=NULL;
+	m_pParams=NULL;
+	m_pRetval=NULL;
 }	
 
 
@@ -117,6 +119,7 @@ CType::CType()
 	m_Align=2;
 	m_Demand=m_Forbid=m_Allow=0;
 	m_pMembers=NULL;
+	m_Dimensions=0;
 }
 
 //--------------------------------------------------------
@@ -129,11 +132,9 @@ CType::CType(STR name)
 	m_Align=2;
 	m_Demand=m_Forbid=m_Allow=0;
 	m_pMembers=NULL;
+	m_Dimensions=0;
 }
 
-///////////////////////////////////////////////////////////
-// CCalltype class
-///////////////////////////////////////////////////////////
 //--------------------------------------------------------
 // Constructor with full info
 //--------------------------------------------------------
@@ -145,7 +146,8 @@ CType::CType(STR name, int size, int align, int demand, int forbid, int allow)
 	m_Demand=demand;
 	m_Forbid=forbid;
 	m_Allow=allow;
-	m_pMembers=NULL;											// except members (basic type)
+	m_pMembers=NULL;										// except members (basic type)
+	m_Dimensions=0;											// and array info
 }
 
 //--------------------------------------------------------
@@ -153,7 +155,7 @@ CType::CType(STR name, int size, int align, int demand, int forbid, int allow)
 //--------------------------------------------------------
 CType::~CType()
 {
-	if(m_Name) free(m_Name);						// delete name (members will be deleted when label tree is destroyed)
+	if(m_Name) free(m_Name);								// delete name (members will be deleted when label tree is destroyed)
 }
 
 //--------------------------------------------------------
@@ -173,8 +175,62 @@ CType* CType::Create(CType* pSource)
 	m_Forbid=pSource->m_Forbid;
 	m_Allow=pSource->m_Allow;
 	m_pMembers=pSource->m_pMembers;							// share list of members
-
+	m_Dimensions=pSource->m_Dimensions;
+	m_Dim[0]=pSource->m_Dim[0];
+	m_Dim[1]=pSource->m_Dim[1];
+	m_Dim[2]=pSource->m_Dim[2];
+	m_Dim[3]=pSource->m_Dim[3];
 	return this;
+}
+
+//--------------------------------------------------------
+// Check if type is compatible with another (this is recipent)
+//
+// -1 = cannot answer
+// 00 = same type
+// 01 = flag warning
+// 02 = size too big
+// 04 = alignment differs
+// 08 = extra flags not allowed
+// 10 = demande flags absent
+// 20 = forbidden flags present
+// 40 = size too small (data loss)
+// 80 = array/struct mismatch
+//--------------------------------------------------------
+int CType::Compat(CType* pType)
+{
+	int flags=0;
+	CChain *pDest,*pSource;
+
+	if(pType==this) return 0;								// same type
+	if(pType==NULL) return -1;								// no asnwer possible
+
+	if(pType->m_Align!=m_Align) flags|=0x04;				// different alignment
+
+	if(pType->m_Demand&~m_Demand)							// some extra flags are set
+	{
+		if(pType->m_Demand&~m_Demand&~m_Allow) flags|=0x08;	// these are not allowed
+		else flags|=0x01;									// allowed with warning
+	}
+	if(pType->m_Demand&m_Demand!=m_Demand) flags|=0x10;		// required flags are not set
+	if(pType->m_Demand&m_Forbid!=0) flags|=0x20;			// forbidden flags are set
+
+	if((pType->m_Size>0)&&(pType->m_Size<m_Size)) flags|=0x02;	// recipient is bigger: warning
+	if((m_Size>0)&&(pType->m_Size>m_Size)) flags|=0x40;		// recipient is smaller: data loss
+
+	if((pType->m_pMembers&&!m_pMembers)||(!pType->m_pMembers&&m_pMembers)) flags|=0x80;	// structure mismatch
+	if((pType->m_Dimensions&&!m_Dimensions)||(!pType->m_Dimensions&&m_Dimensions)) flags|=0x80; // array mismatch
+
+	if(pType->m_pMembers&&m_pMembers)						// both are structure/union
+	{
+		for(pDest=m_pMembers,pSource=pType->m_pMembers;pDest&&pSource;pDest=pDest->m_pNext,pSource=pSource->m_pNext)
+		{
+			if((!pDest->m_pLabel)||(!pDest->m_pLabel->m_pType)||(!pSource->m_pLabel)||(!pSource->m_pLabel->m_pType)) continue; // cannot answer
+			flags|=pDest->m_pLabel->m_pType->Compat(pSource->m_pLabel->m_pType);	// check member type compatibility
+		}
+		if(pDest||pSource) flags|=0x80;						// different number of members
+	}
+	return flags;
 }
 
 ///////////////////////////////////////////////////////////
@@ -301,3 +357,18 @@ CLabel* CChain::Find(STR name)
 	return  NULL;												// not found
 }
 
+//--------------------------------------------------------
+// Check if data labels are compatible (this label is recipient)
+//--------------------------------------------------------
+int CLabel::Compat(CLabel* pLab)
+{
+	int flags;
+
+	if((!m_pType)||(!pLab->m_pType)) return -1;					// can't tell
+
+	flags=m_pType->Compat(pLab->m_pType);						// check if types are compatible
+	if(m_Size>pLab->m_Size) flags|=0x02;						// size too big
+	else if(m_Size<pLab->m_Size) flags|=0x40;					// size too small
+
+	return flags;
+}

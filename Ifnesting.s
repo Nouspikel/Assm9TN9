@@ -6,7 +6,7 @@
 	ELSE
 	 ABS R2
 	ENDIF
- ELSE
+ ELSEIF 1
 	IF 1
 	 ABS R3		true
 	ELSEIF 1
@@ -14,8 +14,12 @@
 	ELSE
 	 ABS R5
 	ENDIF
+ ELSEIF 1
+	ABS R6		true but skipped
+ ELSE
+    ABS R7		skipped
  ENDIF
 
-	ABS R3	crosscheck
+	ABS R8	crosscheck
 
 	END

@@ -37,7 +37,7 @@ public:
 	static void DeleteLabel(CAVLnode* pNode, int i);
     static void DeleteType(CAVLnode* pNode, int i);
     static void DeleteSegment(CAVLnode* pNode, int i);
-
+	static void ResetCalltype(CAVLnode* pNode, int i);
 protected:
 		CLabel*	m_pLastRef;	// last ref
 
