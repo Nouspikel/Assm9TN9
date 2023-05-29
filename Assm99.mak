@@ -464,8 +464,13 @@ DEP_CPP_SCRIP=\
 
 SOURCE=.\Class.cpp
 DEP_CPP_CLASS=\
+	".\Class.h"\
 	".\Defines.h"\
 	".\Labels.h"\
+	".\Macros.h"\
+	".\Parser.h"\
+	".\Source.h"\
+	".\Symbols.h"\
 	".\Trees.h"\
 	
 

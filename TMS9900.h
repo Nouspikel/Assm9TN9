@@ -11,6 +11,6 @@ public:
 	CAVLnode* FindOpcode(STR opcode);
 	int Assemble(int value,STR* pLine);	
 	int OperandSize(STR* pLine);
-	int GetGlobal(STR* pLine,int writing=0);
+	CValue GetGlobal(STR* pLine,int writing=0);
 	int GetRegister(STR* pLine,int writing=0);
 };

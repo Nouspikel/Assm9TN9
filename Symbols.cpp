@@ -113,6 +113,11 @@ void CSymbols::ResetMacro(CAVLnode* pNode, int i)
 	if(pNode->payload)
 		((CMacro*)(pNode->payload))->m_Invocations=0;		// reset number of invocations
 }
+void CSymbols::ResetClass(CAVLnode* pNode, int i)
+{
+	if(pNode->payload)
+		((CClass*)(pNode->payload))->m_Size=2;				// reset offset
+}
 void CSymbols::DeleteLabel(CAVLnode* pNode, int i)
 {
 	if(pNode->payload)
@@ -174,7 +179,7 @@ STR CSymbols::ScopeLabel(STR name)
 	if(pCurClass)											// decorate with class name
 	{
 		s1=_strcata(name,":");
-		s0=_strcata(s1,g_Symbols.pCurProc->m_Name);			// label:class
+		s0=_strcata(s1,g_Symbols.pCurClass->m_Name);		// label:class
 		free(s1);
 	}
 	else
@@ -208,7 +213,7 @@ STR CSymbols::ScopeLabel(STR name)
 //--------------------------------------------------------
 // Find label giving a scope
 //--------------------------------------------------------
-CLabel* CSymbols::FindLabel(STR Name, int Scope)
+CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 {
 	STR s0;
 	STR s1;
@@ -220,10 +225,13 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope)
 
 	if((Scope)&&(!strchr(Name,'@'))&&(!strchr(Name,'%')))	// scope allowed: try it first
 	{
-		if(pCurClass)										// inside a class
+		if(pCurClass||pClass)								// inside a class
 		{
-			s1=_strcata(Name,"@");							// modify label as name:class
-			s0=_strcata(s1,pCurClass->m_Name);
+			s1=_strcata(Name,":");							// modify label as name:class
+			if(pClass)
+				s0=_strcata(s1,pClass->m_Name);				// use provided class
+			else
+				s0=_strcata(s1,pCurClass->m_Name);			// use current class
 			free(s1);										// housekeeping
 		}
 		else
@@ -264,8 +272,6 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope)
 			return pLabel;									// found label in scope
 		}
 	}
-
-	if(Scope==2) return NULL;								// TODO: do I need this ?
 
 	if(pNode=g_Symbols.Labels.find(Name))					// scope not allowed or label not found with scope
 	{
@@ -331,4 +337,5 @@ void CSymbols::SetPass(int pass)
 	Segments.TravelTree(ResetPC);							// reset segment PC
 	Macros.TravelTree(ResetMacro);							// reset macro invocation counter
 	Calltypes.TravelTree(ResetCalltype);					// reset macro invocation counter inside call typedef
+	Classes.TravelTree(ResetClass);							// reset member offset inside class
 }

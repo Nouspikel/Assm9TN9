@@ -24,18 +24,26 @@
 // object-oriented label flags
 #define LF_FINAL 1024
 #define LF_CLASS 2048
+#define LF_OBJECT 2048
 #define LF_INTERFACE 4096
 #define LF_PUBLIC 8192
 #define LF_PROTECTED 16384	
 #define LF_PRIVATE 32768
 #define LF_ABSTRACT 512
+#define LF_VIRTUAL 512
 
 
 // Value flags
 #define VF_CONST 0x80000000
 #define VF_REF 0x40000000
 #define VF_RELOC 0x20000000
+#define VF_REGISTER 0x00000000
+#define VF_INDIRECT 0x00001000
+#define	VF_SYMBOLIC 0x00002000
+#define VF_INCREMENTED 0x00003000
 #define VF_SEGMASK 0x0000007F
+#define VF_MODEMASK 0x00003000
+#define VF_REGMASK 0x00000F00
 
 // Segment flags
 #define SF_PSEG 1
@@ -71,7 +79,9 @@
 #define CF_PROTECTED1 0x8000
 #define CF_ABSTRACT1 0x10000
 #define CF_STATIC1 0x20000
+#define CF_STATIC2 0x20100
 #define CF_ALL 0x3FFFF
+#define CF_ALLCL 0xFFFFF
 
 
 // Error levels

@@ -267,8 +267,9 @@ void CObjectfile::EncodeByte(short value, int indata, int segment)
 
 	if(!indata)												// where are we writing ?
 		pSeg=g_Symbols.pCurSeg;								// code segment
-	else
+	else						
 		pSeg=g_Symbols.pCurSeg->m_pDataseg;					// associated data segment
+	
 	if(pSeg==NULL) return;
 
 	if(g_Symbols.Pass>1)

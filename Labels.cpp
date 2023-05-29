@@ -34,6 +34,7 @@ CLabel::CLabel()
 {
 	m_Name=NULL;											// init ptrs to NULL
 	m_pType=NULL;
+	m_pClass=NULL;
 	m_pMembers=NULL;
 	m_pSegment=NULL;
 	m_Value=m_Flags=m_Size=0;	
@@ -46,6 +47,7 @@ CLabel::CLabel(STR name, CType* pType, CSegment* pSegment)
 {
 	m_Name=_strdup(name);									// save name and other info
 	m_pType=pType;
+	m_pClass=NULL;
 	m_Size=0;
 	m_Value=0;
 	m_Flags=0;	
@@ -54,17 +56,37 @@ CLabel::CLabel(STR name, CType* pType, CSegment* pSegment)
 }
 
 //--------------------------------------------------------
+// Constructor with name and class (for objects)
+//--------------------------------------------------------
+CLabel::CLabel(STR name, CClass* pClass, CSegment* pSegment)
+{
+	m_Name=_strdup(name);									// save name and other info
+	m_pType=NULL;
+	m_pClass=pClass;
+	m_Size=0;
+	m_Value=0;
+	m_Flags=LF_OBJECT;	
+	m_pMembers=NULL;
+	m_pSegment=pSegment;
+}
+
+
+//--------------------------------------------------------
 // Constructor with name, value and segment (code label)
 //--------------------------------------------------------
-CLabel::CLabel(STR name, int value, CSegment* pSegment, CType* pType)
+CLabel::CLabel(STR name, int value, CSegment* pSegment, CType* pType, CClass* pClass)
 {
 	m_Name=_strdup(name);									// save name and other info
 	m_Value=value;
 	m_pSegment=pSegment;
 	m_pType=pType;
+	m_pClass=pClass;
 	m_Size=0;
-	m_Flags=0;
 	m_pMembers=NULL;
+	if(pClass)
+		m_Flags=LF_OBJECT;
+	else
+		m_Flags=0;
 }
 
 //--------------------------------------------------------
@@ -298,6 +320,33 @@ CChain::CChain(CLabel* pLab, CChain* pNxt)
 }
 
 //--------------------------------------------------------
+// Copy an existing chain
+//--------------------------------------------------------
+CChain::CChain(CChain* pChain)
+{
+	CChain* pNew;
+	CChain* pOld=this;
+
+	m_pNext=NULL;
+	m_pLabel=NULL;
+
+	for(;pChain;pChain=pChain->m_pNext)
+	{
+		pNew=new CChain(pChain->m_pLabel);
+		pOld->m_pNext=pNew;
+		pOld=pNew;
+	}
+}
+
+//--------------------------------------------------------
+// Destructor
+//--------------------------------------------------------
+CChain::~CChain()
+{
+	if(m_pNext) delete (m_pNext);
+}
+
+//--------------------------------------------------------
 // Add link to chain. Where: 0=at start, -1=at end, 1=alphabetic no duplicate, 2=alphabetic duplicate ok
 //--------------------------------------------------------
 CChain* CChain::Add(CLabel* pLab, int where)
@@ -355,6 +404,15 @@ CLabel* CChain::Find(STR name)
 	if(m_pNext) return m_pNext->Find(name);						// next one
 
 	return  NULL;												// not found
+}
+
+//--------------------------------------------------------
+// Static version that can be called with a NULL ptr
+//--------------------------------------------------------
+CLabel* CChain::Find(STR name, CChain* Ptr)
+{
+	if(Ptr==NULL) return NULL;
+	else return Ptr->Find(name);
 }
 
 //--------------------------------------------------------

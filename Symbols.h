@@ -16,6 +16,7 @@ public:
     CSTRtree Types;			// list of types
     CSTRtree Segments;		// list of segments
     CSTRtree Calltypes;		// list of calling types
+	CSTRtree Classes;		// list of classes
 	CSourcefile* pSource;	// source file
     CSegment* pCurSeg;		// current segment
     CProc* pCurProc;		// current procedure
@@ -29,7 +30,7 @@ public:
 	void SetPass(int pass);
 	STR NextAnonym();
 	STR PrevAnonym();
-	CLabel* FindLabel(STR Name, int Scope=0);
+	CLabel* FindLabel(STR Name, int Scope=0, CClass* pClass=NULL);
 	STR ScopeLabel(STR name);
 	void FixRef();
 	static void ResetPC(CAVLnode* pNode, int i);
@@ -38,6 +39,7 @@ public:
     static void DeleteType(CAVLnode* pNode, int i);
     static void DeleteSegment(CAVLnode* pNode, int i);
 	static void ResetCalltype(CAVLnode* pNode, int i);
+	static void ResetClass(CAVLnode* pNode, int i);
 protected:
 		CLabel*	m_pLastRef;	// last ref
 

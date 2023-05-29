@@ -97,13 +97,13 @@ CAVLnode* CTMS9900::FindOpcode(STR opcode)
 //--------------------------------------------------------
 int CTMS9900::Assemble(int value,STR* pLine)
 {
-	int op,type,size,value2,cnt,reg,seg;
-	CValue val;
+	int op,type,size,cnt,reg,seg;
+	CValue val,val2;
 
 	op=(value&0x0000FFFF);
 	type=(value&0x000F0000)>>16;
 
-	if(g_Symbols.Pass==1)											// first pass: calculate addresses
+	if(g_Symbols.Pass==1)									// first pass: calculate addresses
 	{
 		switch(type)
 		{
@@ -138,31 +138,32 @@ int CTMS9900::Assemble(int value,STR* pLine)
 	}
 	else													// second pass; generate code
 	{
+		g_Output.CheckPC(g_Symbols.pCurSeg->m_Number);		// see if need to encode PC
 		switch(type)										// opcode encoding format
 		{
 		case 1:												// 2 global operands
-			value=GetGlobal(pLine);							// get source address tRss'aaaa
-			SkipSeps(pLine,",");
+			val=GetGlobal(pLine);							// get source address
+			SkipSeps(pLine,",");							// find the comma
 			if((op==0x8000)||(op==0x9000))					// C and CB only
-				value2=GetGlobal(pLine,0);					// destination address is read-only
+				val2=GetGlobal(pLine,0);					// destination address is read-only
 			else
-				value2=GetGlobal(pLine,1);					// get destination address
-			g_Output.EncodeWord(op|((value2>>18)&0x0FC0)|((value>>24)&0x003F));
-			if((value&0x30000000)==0x20000000)				// source is symbolic address
+				val2=GetGlobal(pLine,1);					// get destination address
+			g_Output.EncodeWord(op|((val2.Flags>>2)&0x0FC0)|((val.Flags>>8)&0x003F));
+			if((val.Flags&VF_MODEMASK)==VF_SYMBOLIC)		// source is symbolic address
 			{
-				seg=(value>>16)&VF_SEGMASK;					// source segment
+				seg=val.Flags&VF_SEGMASK;					// source segment
 				if((g_Symbols.pCurSeg->m_Number!=seg)&&(seg!=SN_NONE)&&(seg!=SN_AORG)&&(seg!=SN_PSEG)&&(seg!=SN_DATA)&&((!g_Symbols.pCurSeg->m_pDataseg)||(seg!=g_Symbols.pCurSeg->m_pDataseg->m_Number)))	// check destination segment
 					g_Log.Error("Accessing data in a different segment may not work",ERR_WARNING);
-				g_Output.EncodeWord(value&0xFFFF,seg);		// encode source address
+				g_Output.EncodeWord(val.Value,0,seg);		// encode source address
 			}
-			if((value2&0x30000000)==0x20000000)				// destination is symbolic address
+			if((val2.Flags&VF_MODEMASK)==VF_SYMBOLIC)		// destination is symbolic address
 			{
-				seg=(value2>>16)&VF_SEGMASK;				// destination segment
+				seg=val2.Flags&VF_SEGMASK;					// source segment
 				if((g_Symbols.pCurSeg->m_Number!=seg)&&(seg!=SN_NONE)&&(seg!=SN_AORG)&&(seg!=SN_PSEG)&&(seg!=SN_DATA)&&((!g_Symbols.pCurSeg->m_pDataseg)||(seg!=g_Symbols.pCurSeg->m_pDataseg->m_Number)))	// check destination segment
 					g_Log.Error("Accessing data in a different segment may not work",ERR_WARNING);
-				if((value2&VF_CONST)&&(op!=0x8000)&&(op!=0x9000))	// C and CB do not modify destination
+				if((val2.Flags&VF_CONST)&&(op!=0x8000)&&(op!=0x9000))	// C and CB do not modify destination
 					g_Log.Error("Modifying a constant",ERR_WARNING);
-				g_Output.EncodeWord(value2&0xFFFF,seg);		// encode source address
+				g_Output.EncodeWord(val2.Value,0,seg);		// encode source address
 			}
 			break;
 		case 12:											// CRU bits (SBO SBZ TB)
@@ -182,7 +183,7 @@ int CTMS9900::Assemble(int value,STR* pLine)
 			break;
 		case 9:												// special (DIV MPY XOP)
 		case 3:												// global,register (COC CZC XOR)
-			value=GetGlobal(pLine);							// get source address
+			val=GetGlobal(pLine);							// get source address
 			SkipSeps(pLine,",");
 			if((op==0x2800)||(op==0x3800))					// MPY and XOR
 				reg=GetRegister(pLine,1);					// get destination register
@@ -192,32 +193,32 @@ int CTMS9900::Assemble(int value,STR* pLine)
 				g_Log.Error("Adjacent register not declared for writing in this proc",ERR_MISCODE);
 			if(g_Symbols.pCurProc&&(op==0x3C00)&&((g_Symbols.pCurProc->m_Uses&(0x0001<<(reg+1)))==0))	// DIV only
 				g_Log.Error("Adjacent register not declared for use in this proc",ERR_WARNING);
-			g_Output.EncodeWord(op|((reg&0x0F)<<6)|((value>>24)&0x003F));	// encode type + registers + opcode
-			if((value&0x30000000)==0x20000000)
+			g_Output.EncodeWord(op|((reg&0x0F)<<6)|((val.Flags>>8)&0x003F));	// encode opcode + registers + mode + reg
+			if((val.Flags&VF_MODEMASK)==VF_SYMBOLIC)		// symbolic address
 			{
-				seg=(value&VF_SEGMASK)>>16;					// source segment
+				seg=(val.Flags&VF_SEGMASK);					// source segment
 				if((g_Symbols.pCurSeg->m_Number!=seg)&&(seg!=SN_NONE)&&(seg!=SN_AORG)&&(seg!=SN_PSEG)&&(seg!=SN_DATA)&&((!g_Symbols.pCurSeg->m_pDataseg)||(seg!=g_Symbols.pCurSeg->m_pDataseg->m_Number)))	// check destination segment
 					g_Log.Error("Accessing data in a different segment may not work",ERR_WARNING);
-				g_Output.EncodeWord(value&0xFFFF,seg);		// encode source address
+				g_Output.EncodeWord(val.Value,0,seg);		// encode source address
 			}
 			break;
 		case 4:												// global,bits (STCR LDCR)
 			if(g_Symbols.pCurProc&&(g_Symbols.pCurProc->m_Uses&0x1000)==0)
 				g_Log.Error("R12 not declared for use in this proc",ERR_WARNING);
-			value=GetGlobal(pLine);							// get address
+			val=GetGlobal(pLine);							// get address
 			SkipSeps(pLine,",");
-			val=EvalExpression(pLine,4);					// get count
-			if(val.Value>16)
+			val2=EvalExpression(pLine,4);					// get count
+			if(val2.Value>16)
 				g_Log.Error("CRU operations cannot handle more than 16 bits",ERR_MISCODE);
-			g_Output.EncodeWord(op|((val.Value&0x0F)<<6)|((value>>24)&0x003F));	// encode type + count + opcode
-			if((value&0x30000000)==0x20000000)
+			g_Output.EncodeWord(op|((val2.Value&0x0F)<<6)|((val.Flags>>8)&0x003F));	// encode opcode + count + mode + reg
+			if((val.Flags&VF_MODEMASK)==VF_SYMBOLIC)		// source is symbolic address
 			{
-				seg=(value&VF_SEGMASK)>>16;					// source/destination segment
+				seg=val.Flags&VF_SEGMASK;					// source/destination segment
 				if((g_Symbols.pCurSeg->m_Number!=seg)&&(seg!=SN_NONE)&&(seg!=SN_AORG)&&(seg!=SN_PSEG)&&(seg!=SN_DATA)&&((!g_Symbols.pCurSeg->m_pDataseg)||(seg!=g_Symbols.pCurSeg->m_pDataseg->m_Number)))	// check destination segment
 					g_Log.Error("Accessing data in a different segment may not work",ERR_WARNING);
-				if((value&VF_CONST)&&(op!=0x3000))			// LDCR does not modify destination
+				if((val.Flags&VF_CONST)&&(op!=0x3000))		// LDCR does not modify destination
 					g_Log.Error("Modifying a constant",ERR_WARNING);
-				g_Output.EncodeWord(value&0xFFFF,seg);		// encode source address
+				g_Output.EncodeWord(val.Value,0,seg);		// encode source address
 			}
 			break;
 		case 5:												// register,count (shifts)
@@ -231,29 +232,29 @@ int CTMS9900::Assemble(int value,STR* pLine)
 		case 13:											// 1 address operand (B BL BLWP) 
 			if(g_Symbols.pCurProc&&(op==0x0680)&&((g_Symbols.pCurProc->m_Uses&0x0800)==0))	// for BL only
 				g_Log.Error("R11 not declared for use in this proc",ERR_WARNING);
-			value=GetGlobal(pLine);
+			val=GetGlobal(pLine);
 			SkipSeps(pLine,",");
-			g_Output.EncodeWord(op|((value>>24)&0x003F));	// encode type + registers + opcode
-			if((value&0x30000000)==0x20000000)
+			g_Output.EncodeWord(op|((val.Flags>>8)&0x003F));	// encode opcode + registers + mode + reg
+			if((val.Flags&VF_MODEMASK)==VF_SYMBOLIC)		// symbolic address
 			{
-				seg=(value>>16)&VF_SEGMASK;					// destination segment
+				seg=val.Flags&VF_SEGMASK;					// destination segment
 				if((g_Symbols.pCurSeg->m_Number!=seg)&&(seg!=SN_AORG)&&(seg!=SN_NONE)&&(seg!=SN_PSEG)&&(seg!=SN_BLANK))	// check destination segment
 					g_Log.Error("Branching directly to a different segment may not work",ERR_WARNING);
-				g_Output.EncodeWord(value&0xFFFF,seg);		// encode source address
+				g_Output.EncodeWord(val.Value,0,seg);		// encode source address
 			}
 			break;
 		case 6:												// 1 global operand
-			value=GetGlobal(pLine,(op!=0x0480));			// X does not write 
+			val=GetGlobal(pLine,(op!=0x0480));				// X does not write 
 			SkipSeps(pLine,",");
-			g_Output.EncodeWord(op|((value>>24)&0x003F));	// encode type + registers + opcode
-			if((value&0x30000000)==0x20000000)
+			g_Output.EncodeWord(op|((val.Flags>>8)&0x003F));	// encode opcode + registers + mode + reg
+			if((val.Flags&VF_MODEMASK)==VF_SYMBOLIC)		// symbolic address
 			{
-				seg=(value>>16)&VF_SEGMASK;					// destination segment
+				seg=val.Flags&VF_SEGMASK;					// destination segment
 				if((g_Symbols.pCurSeg->m_Number!=seg)&&(seg!=SN_NONE)&&(seg!=SN_AORG)&&(seg!=SN_PSEG)&&(seg!=SN_DATA)&&((!g_Symbols.pCurSeg->m_pDataseg)||(seg!=g_Symbols.pCurSeg->m_pDataseg->m_Number)))	// check destination segment
 					g_Log.Error("Accessing data in a different segment may not work",ERR_WARNING);
-				if(value&VF_CONST)							// check for constants
+				if(val.Flags&VF_CONST)						// check for constants
 					g_Log.Error("Modifying a constant",ERR_WARNING);
-				g_Output.EncodeWord(value&0xFFFF,seg);		// encode source address
+				g_Output.EncodeWord(val.Value,0,seg);		// encode source address
 			}
 			break;
 		case 7:												// no operand
@@ -266,12 +267,12 @@ int CTMS9900::Assemble(int value,STR* pLine)
 			SkipSeps(pLine,",");
 			val=EvalExpression(pLine,4);					// get immediate value
 			g_Output.EncodeWord(op|(reg&0x000F));			// encode register
-			g_Output.EncodeWord(val.Value&0xFFFF);			// encode immediate value
+			g_Output.EncodeWord(val.Value);					// encode immediate value
 			break;
 		case 10:											// immediate only (LIMI,LWPI)
 			val=EvalExpression(pLine,4);					// get immediate value
 			g_Output.EncodeWord(op);						// encode opcode
-			g_Output.EncodeWord(val.Value&0xFFFF);			// encode immediate value
+			g_Output.EncodeWord(val.Value);					// encode immediate value
 			break;
 		case 11:											// register only (STST, STWP)
 			reg=GetRegister(pLine,1);						// get destination register
@@ -319,47 +320,55 @@ int CTMS9900::GetRegister(STR* pLine, int writing)
 }
 
 //--------------------------------------------------------
-// Get global argument (return >tRssaaaa t=type, R= register ss= segment aaaa=addresss
+// Get global argument (val.Flags= >0000mRss m=mode, R= register ss= segment 
 //--------------------------------------------------------
-int CTMS9900::GetGlobal(STR* pLine, int writing)				
+CValue CTMS9900::GetGlobal(STR* pLine, int writing)				
 {
-	int value=0,reg=0,mode=0;
+	int value=0,reg=0;
 	CValue val;
 
 	if(**pLine=='*')										// *Rx and *Rx+
 	{	
-		mode|=0x10000000;									// flag for indirect
+		val.Flags=VF_INDIRECT;								// flag for indirect register addressing
 		(*pLine)++;											// skip the *
 		reg=GetRegister(pLine)&0x0F;						// grab register number
 		if(**pLine=='+')									// *Rx+
 		{
-			mode=0x30000000;								// flag for autoincrement
+			val.Flags=VF_INCREMENTED;						// flag for autoincrement
 			(*pLine)++;										// skip the +
 			if(g_Symbols.pCurProc&&(g_Symbols.pCurProc->m_Uses&(0x0001<<val.Value))==0)
 			{
 				g_Log.Error("Incrementing register not declared for use in this proc",ERR_MISCODE);
 			}
 		}
-		return mode|(reg<<24)|((SN_NONE&VF_SEGMASK)<<16);						
+		val.Flags|=(reg<<8);								// add register number
+		val.Flags|=(SN_NONE&VF_SEGMASK);					// add segment number
+		return val;						
 	}
 
 	if(**pLine!='@')										// Rx
 	{
 		reg=GetRegister(pLine,writing)&0x0F;				// grab register number
-		return(reg<<24)|((SN_NONE&VF_SEGMASK)<<16);			
+		val.Flags=VF_REGISTER;								// flag for register
+		val.Flags|=(reg<<8);								// add register number
+		val.Flags|=(SN_NONE&VF_SEGMASK);					// add segment number
+		return val;			
 	}
 
 	(*pLine)++;												// @nnnn and @nnnn(Rx): skip the @
 	val=EvalExpression(pLine,4);							// TODO: mechanism to stop on ( without causing errors
+	val.Flags|=VF_SYMBOLIC;									// flag for register indexing
 	if(writing&&(val.Flags&VF_CONST))
 		g_Log.Error("Modifying a constant",ERR_MISCODE);
 	if(**pLine=='(')										// @nnnn(Rx)  otherwise, reg=0
 	{
+		(*pLine)++;											// skip the ( sign
 		reg=GetRegister(pLine)&0x0F;						// grab register number
 		if(**pLine!=')')
-				;											// error: Missing ) in @aaaa(R) notation
+			g_Log.Error("Missing ) in @aaaa(Rn) notation",ERR_MISCODE);
+		val.Flags|=(reg<<8)&VF_REGMASK;
 	}
-	return 0x20000000|(reg<<24)|((val.Flags&VF_SEGMASK)<<16)|val.Value;	
+	return val;	
 }
 	
 //--------------------------------------------------------

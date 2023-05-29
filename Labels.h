@@ -1,5 +1,6 @@
 class CLabel;				// forward declaration needed by CType
 class CCalltype;			// forward declaration needed by CLabel
+class CClass;				// forward declaration needed by CLabel
 
 class CValue
 {
@@ -32,10 +33,13 @@ class CChain
 {
 public:
 	static CChain* Add(CLabel* pLab, CChain* Ptr, int where);
-	CLabel* Find(STR name);
 	CChain* Add(CLabel* pLab, int where);
+	static CLabel* Find(STR name, CChain* Ptr);
+	CLabel* Find(STR name);	
+	CChain(CChain* pLab);
 	CChain(CLabel* pLab, CChain* pNxt=NULL);
 	CChain();
+	~CChain();
 
 	CChain *m_pNext;
 	CLabel *m_pLabel;
@@ -76,10 +80,12 @@ public:
 	short m_Dim[4];			// dimensions	
 	CChain* m_pMembers;		// for structures and unions: list of member variables
 	CCalltype* m_pCalltype;	// calling type (for PROCs)
+	CClass* m_pClass;		// class (for objects)
 
 	CLabel();				// default constructor
 	CLabel(STR name, CType* pType, CSegment* pSegment=NULL); // constructor with name, type and segment
-	CLabel(STR name, int value, CSegment* pSegment=NULL, CType* pType=NULL);	// contructutor with name, value, segment and type
+	CLabel(STR name, CClass* pClass, CSegment* pSegment=NULL); // constructor with name, class and segment
+	CLabel(STR name, int value, CSegment* pSegment=NULL, CType* pType=NULL, CClass* pClass=NULL);	// contructutor with name, value, segment and type
 	virtual ~CLabel();		// destructor
 	void Create(STR name, CType* pType, int size, int flags, CSegment* pSegment=NULL);
 };
@@ -97,15 +103,14 @@ public:
 class CClass: public CLabel
 {
 public:
+	CLabel* FindLabel(STR name);
 	CClass(STR name);
 	CClass();
 
-	STR m_Name;
 	CClass *m_pBaseClass;
-	int m_Flags;
 	int m_Heritance;
-	CChain* m_Implements;
-	CChain* m_Friends;
+	CChain* m_pImplements;
+	CChain* m_pFriends;
 	CChain* m_pMembers;
 };
 

@@ -12,14 +12,16 @@ public:
 	void Reset();											// reset macro invocation counters (for next pass)
 	int Parse(CMacro *pMacro, STR filename);				// main parsing routine
 	int Command(STR label, STR cmd, PTR value, STR* pLine);	// command dispatcher
-	CLabel* DataLabel(STR Name, CType* pType);				// handle data label
-	CLabel* CodeLabel(STR Name, CType* pType);				// handle code label
+	CLabel* DataLabel(STR Name, CType* pType, CClass* pClass=NULL);				// handle data label
+	CLabel* CodeLabel(STR Name, CType* pType, CClass* pClass=NULL);				// handle code label
 	CLabel* MakeLabel(STR Name, CType* pType, STR scope);	// create label with a scope
 	int ParseCall(STR* pLine, STR macroname);				// parse a proc call
-	int DeclareData(STR label, STR opcode,PTR payload, STR* pLine);		// data declaration
+	int DeclareData(STR label, STR opcode,PTR payload, STR* pLine);		// data declaration inline
 	int DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine);
+	int DeclareObject(STR label, CClass* pClass,STR* pLine);	// object inline declaration
 	int InitData(CType* pType, int grain, STR* pLine, int inarray=0, int isptr=0);		// data initialization on declaration line
-	int InitArray(STR* pLine, CLabel* pLabel, int ofptrs);
+	int InitArray(STR* pLine, CLabel* pLabel, int ofptrs);	// array initialization on declaration line
+	int InitObject(CClass* pClass, STR* pLine, int inarray=0);		// object initialization on declaration line
 	CValue ResolveName(STR* pLine, int digits=4);			// resolve label name (override CParser)
 
 	int m_InCalldef;										// flag: inside a calltype def
@@ -35,16 +37,20 @@ public:
 	int Class(STR label, STR cmd, STR* pLine);
 	int Clone(STR label, STR cmd, STR* pLine);
 	int Def(STR label, STR cmd, STR* pLine);	
+	int DeleteObject(STR label, STR cmd, STR* pLine);	
 	int Demand(STR label, STR cmd, STR* pLine);
 	int EndBlock(STR label, STR cmd, STR* pLine);
+	int EndClass(STR label, STR cmd, STR* pLine);
 	int EndProc(STR label, STR cmd, STR* pLine);
 	int EndType(STR label, STR cmd, STR* pLine);
 	int Enum(STR label, STR cmd, STR* pLine);
 	int Even(STR label, STR cmd, STR* pLine);
 	int Forbid(STR label, STR cmd, STR* pLine);
 	int Ifs(STR label, STR keyword, STR* pLine);
+	int Implements(STR label, STR cmd, STR* pLine);
 	int Include(STR label, STR cmd, STR* pLine);
 	int Macro(STR label, STR cmd, STR* pLine);
+	int NewObject(STR label, STR cmd, STR* pLine);
 	int Params(STR label, STR cmd, STR* pLine);
 	int Proc(STR label, STR cmd, STR* pLine);
 	int PutRetval(STR label, STR cmd, STR* pLine);
