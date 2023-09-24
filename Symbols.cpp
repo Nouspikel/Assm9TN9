@@ -164,50 +164,38 @@ void CSymbols::FixRef()
 //--------------------------------------------------------
 STR CSymbols::ScopeLabel(STR name)
 {
-	STR s0;
-	STR s1;
-	STR s2;
+	STR s=NULL;
 	char buf[6];
 
 	if(strcmp(name,"$$")==0)								// anonymous label
 	{
 		sprintf(buf,"%04X",m_LastAnon++);					// append unique number
-		s2=_strcata(name,buf);								// format: $$01CA
-		return s2;											// done
+		s=_strcata(name,buf);								// format: $$01CA
+		return s;											// done
 	}
 
+	s=_strdup(name);
 	if(pCurClass)											// decorate with class name
 	{
-		s1=_strcata(name,":");
-		s0=_strcata(s1,g_Symbols.pCurClass->m_Name);		// label:class
-		free(s1);
+		s=_strcata(s,":",1);
+		s=_strcata(s,g_Symbols.pCurClass->m_Name,1);		// label:class
 	}
-	else
-		s0=_strdup(name);									// for later
 
 	if(pCurProc)											// decorate with procedure name
 	{
-		s1=_strcata(s0,"@");
-		s2=_strcata(s1,g_Symbols.pCurProc->m_Name);			// label@procedure or label:class@procedure
-		free(s1);
+		s=_strcata(s,"@",1);
+		s=_strcata(s,g_Symbols.pCurProc->m_Name,1);			// label@procedure or label:class@procedure
 	}
-	else
-		s2=_strdup(s0);										// for later
-	free(s0);
 
 	if((pCurMacro)&&(name[0]!='_'))							// inside macro: decorate unless label starts with _
 	{
-		s1=_strcata(s2,"%");								// append %					
-		free(s2);
-		s2=_strcata(s1,pCurMacro->m_Name);					// append macro name
-		free(s1);
-		s1=_strcata(s2,"%");								// append another %					
+		s=_strcata(s,"%",1);								// append %					
+		s=_strcata(s,pCurMacro->m_Name,1);					// append macro name
+		s=_strcata(s,"%",1);								// append another %					
 		sprintf(buf,"%04X",pCurMacro->m_Invocations);		// append invocation number
-		free(s2);
-		s2=_strcata(s1,buf);								// label%macroname%invocation or label@proc%macroname%invocation
-		free(s1);
+		s=_strcata(s,buf,1);								// label%macroname%invocation or label@proc%macroname%invocation
 	}
-	return s2;
+	return s;
 }
 
 //--------------------------------------------------------
@@ -215,9 +203,7 @@ STR CSymbols::ScopeLabel(STR name)
 //--------------------------------------------------------
 CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 {
-	STR s0;
-	STR s1;
-	STR s2;
+	STR s;
 	char buf[6];
 	CAVLnode* pNode;
 	CLabel* pLabel=NULL;
@@ -225,44 +211,33 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 
 	if((Scope)&&(!strchr(Name,'@'))&&(!strchr(Name,'%')))	// scope allowed: try it first
 	{
+		s=_strdup(Name);
 		if(pCurClass||pClass)								// inside a class
 		{
-			s1=_strcata(Name,":");							// modify label as name:class
+			s=_strcata(s,":",1);							// modify label as name:class
 			if(pClass)
-				s0=_strcata(s1,pClass->m_Name);				// use provided class
+				s=_strcata(s,pClass->m_Name,1);				// use provided class
 			else
-				s0=_strcata(s1,pCurClass->m_Name);			// use current class
-			free(s1);										// housekeeping
+				s=_strcata(s,pCurClass->m_Name,1);			// use current class
 		}
-		else
-			s0=_strdup(Name);								// for later
 
-		if(pCurProc)										// inside procedure
+		if((pCurProc)&&(strcmp(pCurProc->m_Name,s)!=0))		// inside procedure, but not the procedure name
 		{
-			s1=_strcata(s0,"@");							// modify label as name@proc
-			s2=_strcata(s1,pCurProc->m_Name);
-			free(s1);										// housekeeping
+			s=_strcata(s,"@",1);							// modify label as name@proc
+			s=_strcata(s,pCurProc->m_Name,1);
 		}
-		else
-			s2=_strdup(s0);									// for later
-		free(s0);
 
-		pNode=g_Symbols.Labels.find(s2);					// try to find it
+		pNode=g_Symbols.Labels.find(s);						// try to find it
 
 		if((!pNode)&&(pCurMacro)&&(Name[0]!='_'))			// inside macro: decorate unless label starts with _
 		{
-			s1=_strcata(s2,"%");							// append %					
-			free(s2);
-			s2=_strcata(s1,pCurMacro->m_Name);				// append macro name
-			free(s1);
-			s1=_strcata(s2,"%");							// append another %					
+			s=_strcata(s,"%",1);							// append %					
+			s=_strcata(s,pCurMacro->m_Name,1);				// append macro name
+			s=_strcata(s,"%",1);							// append another %					
 			sprintf(buf,"%04X",pCurMacro->m_Invocations);	// append invocation number
-			free(s2);
-			s2=_strcata(s1,buf);							// label%macroname%invocation or label@proc%macroname%invocation
-			free(s1);
-			pNode=g_Symbols.Labels.find(s2);				// try to find it
+			s=_strcata(s,buf,1);							// label%macroname%invocation or label@proc%macroname%invocation
+			pNode=g_Symbols.Labels.find(s);					// try to find it
 		}
-		free(s2);
 
 		if(pNode)											// label found with scope
 		{
@@ -285,22 +260,27 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 //--------------------------------------------------------
 // Concatenate string, allocating new space
 //--------------------------------------------------------
-char* CSymbols::_strcata(const STR str1, const STR str2)
+char* CSymbols::_strcata(const STR str1, const STR str2, int del)
 {
 	STR str;
 	size_t len=0;
 
-	if(str1)len=strlen(str1);								// size of first string
-	if(str2) len+=strlen(str2);								// size of second string
-	
-	str=(char *)malloc(len+1);								// allocate big enough buffer
-	if (str==NULL) return NULL;								// allocation error
-	
-	str[0]=0;												// empty buffer
-	strcat(str,str1);										// concatenate both strings
-	strcat(str,str2);
+	if((str1==NULL)&&(str2==NULL)) return NULL;			// safety check
 
-	return str;												// return new copy
+	if(str1)len=strlen(str1);							// size of first string
+	if(str2) len+=strlen(str2);							// size of second string
+	
+	str=(char *)malloc(len+1);							// allocate big enough buffer
+	if (str==NULL) return NULL;							// allocation error
+	
+	str[0]=0;											// empty buffer
+	if(str1) strcat(str,str1);							// concatenate both strings
+	if(str2) strcat(str,str2);
+
+	if(del&0x01) free((void*)str1);						// delete objects if requested
+	if(del&0x02) free((void*)str2);
+
+	return str;											// return new copy
 }
 
 //--------------------------------------------------------
@@ -338,4 +318,32 @@ void CSymbols::SetPass(int pass)
 	Macros.TravelTree(ResetMacro);							// reset macro invocation counter
 	Calltypes.TravelTree(ResetCalltype);					// reset macro invocation counter inside call typedef
 	Classes.TravelTree(ResetClass);							// reset member offset inside class
+}
+
+//--------------------------------------------------------
+// Find a class member
+//--------------------------------------------------------
+CLabel* CSymbols::FindMember(STR member, STR classname)
+{
+	CClass* pClass;
+	CAVLnode* pNode;
+	CLabel* pLab;
+	STR s;
+	STR s2=NULL;
+	
+	pNode=Classes.find(classname);							// see if class exists 
+	if(pNode==NULL) return NULL;							// nope
+	pClass=(CClass*)pNode->payload;
+
+	s=_strcata(member,":");
+
+	for(pLab=NULL;(pLab==NULL)&&pClass;pClass=pClass->m_pBaseClass)
+	{
+		s2=_strcata(s,pClass->m_Name);						// variablename:classname
+		pLab=g_Symbols.FindLabel(s2,0);						// find member variable
+	}
+
+	free(s);
+	if(s2) free(s2);
+	return pLab;
 }

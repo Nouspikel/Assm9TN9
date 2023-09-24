@@ -11,32 +11,39 @@
 #define TF_SIGNED 4
 
 // Label flags
-#define LF_DEF 1
-#define LF_REF 2
-#define LF_SREF 4
-#define LF_BL 8
-#define LF_BLWP	16
-#define LF_CONST 32
-#define LF_PTR 64
-#define LF_PROC 128
-#define LF_STRUCT 256
+#define LF_DEF 0x00010000
+#define LF_REF 0x00020000
+#define LF_SREF 0x00040000
+#define LF_CONST 0x8000
+#define LF_STRUCT 0x00100000
+#define LF_PTR 0x000800000
+#define	LF_PARAM 0x00200000
 
-// object-oriented label flags
-#define LF_FINAL 1024
-#define LF_CLASS 2048
-#define LF_OBJECT 2048
-#define LF_INTERFACE 4096
-#define LF_PUBLIC 8192
-#define LF_PROTECTED 16384	
-#define LF_PRIVATE 32768
-#define LF_ABSTRACT 512
-#define LF_VIRTUAL 512
+// Label flags for procs
+#define LF_LOCAL 0x4000
+#define LF_PROC 0x2000
+#define LF_BL 0x0001
+#define LF_BLWP	0x0002
+#define LF_STACKRT 0x0004
+#define LF_STACKVAR 0x0008
 
+// Object-oriented label flags
+#define LF_PUBLIC 0x0010
+#define LF_PROTECTED 0x0020	
+#define LF_PRIVATE 0x0040
+#define LF_ABSTRACT 0x0080
+#define LF_VIRTUAL 0x0100
+#define LF_FINAL 0x0200
+#define LF_CLASS 0x0400
+#define LF_OBJECT 0x0400
+#define LF_INTERFACE 0x0800
+#define LF_MEMBER 0x1000
 
 // Value flags
 #define VF_CONST 0x80000000
 #define VF_REF 0x40000000
 #define VF_RELOC 0x20000000
+#define VF_ELEMENT 0x10000000
 #define VF_REGISTER 0x00000000
 #define VF_INDIRECT 0x00001000
 #define	VF_SYMBOLIC 0x00002000

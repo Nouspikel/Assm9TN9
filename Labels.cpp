@@ -22,6 +22,7 @@ CValue::CValue()
 {
 	Value=0;
 	Flags=VF_SEGMASK&SN_NONE;
+	pLabel=NULL;
 }
 
 ///////////////////////////////////////////////////////////
@@ -37,6 +38,7 @@ CLabel::CLabel()
 	m_pClass=NULL;
 	m_pMembers=NULL;
 	m_pSegment=NULL;
+	m_pCalltype=NULL;
 	m_Value=m_Flags=m_Size=0;	
 }
 
@@ -51,6 +53,7 @@ CLabel::CLabel(STR name, CType* pType, CSegment* pSegment)
 	m_Size=0;
 	m_Value=0;
 	m_Flags=0;	
+	m_pCalltype=NULL;
 	m_pMembers=NULL;
 	m_pSegment=pSegment;
 }
@@ -66,6 +69,7 @@ CLabel::CLabel(STR name, CClass* pClass, CSegment* pSegment)
 	m_Size=0;
 	m_Value=0;
 	m_Flags=LF_OBJECT;	
+	m_pCalltype=NULL;
 	m_pMembers=NULL;
 	m_pSegment=pSegment;
 }
@@ -82,6 +86,7 @@ CLabel::CLabel(STR name, int value, CSegment* pSegment, CType* pType, CClass* pC
 	m_pType=pType;
 	m_pClass=pClass;
 	m_Size=0;
+	m_pCalltype=NULL;
 	m_pMembers=NULL;
 	if(pClass)
 		m_Flags=LF_OBJECT;
@@ -122,7 +127,6 @@ CProc::CProc(STR name, int mode, int value)
 	m_Flags=mode|LF_PROC;
 	m_Value=value;
 	m_Uses=0xFFFF;											// all registers are usable by default
-	m_pCalltype=NULL;
 	m_pParams=NULL;
 	m_pRetval=NULL;
 }	
@@ -416,7 +420,7 @@ CLabel* CChain::Find(STR name, CChain* Ptr)
 }
 
 //--------------------------------------------------------
-// Check if data labels are compatible (this label is recipient)
+// Check if data labels are compatible (this label is recipient, pLab is source)
 //--------------------------------------------------------
 int CLabel::Compat(CLabel* pLab)
 {

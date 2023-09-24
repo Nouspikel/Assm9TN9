@@ -7,6 +7,7 @@ class CValue
 public:
 	int	Value;				// the value itself
 	int Flags;				// associated characteristics (segment, reloc, REF, etc)
+	CLabel* pLabel;			// in case the value comes from a label
 
 	CValue();				// default constructor
 };
@@ -97,12 +98,17 @@ public:
 	CProc(STR name, int type, int value);
 	int	m_Uses;				// writable registers
 	CChain* m_pParams;		// parameter list
-	CLabel* m_pRetval;		// return valus
+	CLabel* m_pRetval;		// return value
+	CValue m_Wregs;			// workspace (for BLWP procs)
+	CSegment* m_pCodeSeg;	// segment where code is (for member procs)
+	int m_Address;			// code address (for member procs)
+	int m_Offset;			// offset in object data space (for member procs)
 };
 
 class CClass: public CLabel
 {
 public:
+	int m_MaxSize;
 	CLabel* FindLabel(STR name);
 	CClass(STR name);
 	CClass();

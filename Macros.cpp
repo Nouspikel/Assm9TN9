@@ -557,6 +557,7 @@ CCalltype::CCalltype()
 	m_pProlog=NULL;
 	m_pEpilog=NULL;
 	m_pCaller=NULL;
+	m_Flags=0;
 }
 
 //--------------------------------------------------------
@@ -568,6 +569,7 @@ CCalltype::CCalltype(STR name)
 	m_pProlog=NULL;
 	m_pEpilog=NULL;
 	m_pCaller=NULL;
+	m_Flags=0;
 }
 
 //--------------------------------------------------------

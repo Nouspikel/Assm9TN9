@@ -1,5 +1,6 @@
 ASSM "Test.s" "Test.o" "Test.log"
-*CMD C:/TI994a/As99/As99.exe Test.s -ti -o Test.o2
+CMD C:\MSDEV\projects\Link99\Release\Link99.exe -l C:\MSDEV\projects\Assm99\test.o -o C:\MSDEV\projects\Assm99\test_data.ea5,EA5,"$DATA"
+CMD C:\MSDEV\projects\Link99\Release\Link99.exe -l C:\MSDEV\projects\Assm99\test.o -o C:\MSDEV\projects\Assm99\test_code.ea5,EA5,"TEST"
 
 COMP "Test.o" "Test.o2" TAGS 0123456789ABCIMNPSTVWXYZ
 COMP "Test.log" "Test.log2" TEXT

@@ -267,12 +267,12 @@ int CTMS9900::Assemble(int value,STR* pLine)
 			SkipSeps(pLine,",");
 			val=EvalExpression(pLine,4);					// get immediate value
 			g_Output.EncodeWord(op|(reg&0x000F));			// encode register
-			g_Output.EncodeWord(val.Value);					// encode immediate value
+			g_Output.EncodeWord(val.Value,0,val.Flags&VF_SEGMASK);	// encode immediate value
 			break;
 		case 10:											// immediate only (LIMI,LWPI)
 			val=EvalExpression(pLine,4);					// get immediate value
 			g_Output.EncodeWord(op);						// encode opcode
-			g_Output.EncodeWord(val.Value);					// encode immediate value
+			g_Output.EncodeWord(val.Value,0,val.Flags&VF_SEGMASK); 	// encode immediate value
 			break;
 		case 11:											// register only (STST, STWP)
 			reg=GetRegister(pLine,1);						// get destination register
@@ -366,6 +366,8 @@ CValue CTMS9900::GetGlobal(STR* pLine, int writing)
 		reg=GetRegister(pLine)&0x0F;						// grab register number
 		if(**pLine!=')')
 			g_Log.Error("Missing ) in @aaaa(Rn) notation",ERR_MISCODE);
+		else
+			(*pLine)++;										// skip the )
 		val.Flags|=(reg<<8)&VF_REGMASK;
 	}
 	return val;	
@@ -383,8 +385,8 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 	STR line;
 	STR old;
 	STR member=NULL;
-	int len,i;
 	CValue val,index;
+	int len,i,j;
 
 	if(**pLine=='$')										// special $ label
 	{
@@ -407,7 +409,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 	}
 	else
 	{
-		label=GrabLabel(pLine,"@");							// isolate label name
+		label=GrabLabel(pLine,"@:");						// isolate label name
 		if(!label) return val;								// error: end of line or malloc error
 	}
 
@@ -435,24 +437,26 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 	}
 	SkipSeps(pLine," \t");									// skip spaces
 	val.Value=pLabel->m_Value;								// get value 
+	val.pLabel=pLabel;
 
 	if(pLabel->m_pSegment)									// unless it's an EQU label
 	{
-		val.Flags|=(pLabel->m_pSegment->m_Number&VF_SEGMASK);			// add segment number
+		val.Flags=(pLabel->m_pSegment->m_Number&VF_SEGMASK);	// set segment number
 		if((pLabel->m_pSegment->m_Number!=SN_AORG)&&(pLabel->m_pSegment->m_Number!=SN_NONE))
 			val.Flags|=VF_RELOC;							// add reloc flag unless it's AORG or EQUate
 	}
-	else val.Flags|=(SN_NONE&VF_SEGMASK);					// otherwise no segment
+	else val.Flags|=(SN_NONE&VF_SEGMASK);					// otherwise set "no segment" flag
 
 	if(pLabel->m_Flags&(LF_REF|LF_SREF))
 		val.Flags|=VF_REF;									// add REF flag
 	if(pLabel->m_Flags&(LF_CONST))
 		val.Flags|=VF_CONST;								// add read-only flag
 	
-	for(i=-1;1;)												// array[i] or .member or complex notation: [][] or []. or .[] or .. or even more complex
+	for(i=-1;1;)											// array[i] or .member or complex notation: [][] or []. or .[] or .. or even more complex
 	{
 		if(**pLine=='[')									// array syntax
 		{
+			val.Flags|=VF_ELEMENT;							// set array-element flag
 			if(i>=3)
 				g_Log.Error("Too many dimensions (maximum 4)",ERR_ENDLINE);
 			else
@@ -463,11 +467,13 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 				(*pLine)++;									// skip the ]
 			else
 				g_Log.Error("Missing ] in array notation",ERR_WARNING);
-			if(pLabel->m_Dim[i])
-				val.Value+=(index.Value*pLabel->m_Dim[i])&0xFFFF;	// get offset of the requested element
-			else
+			if(pLabel->m_Dim[i]==0)							// safety check
+			{
 				g_Log.Error("Size of array element is undefined",ERR_MISCODE);
-			
+				continue;									
+			}
+			for(j=0;j<i;j++) index.Value*=pLabel->m_Dim[j];	// size of previous elements 
+			val.Value+=(index.Value*pLabel->m_pType->m_Size)&0xFFFF;	// get offset of the requested element
 			continue;										// in case it's ar array of arrays, structures or unions
 		}
 
@@ -533,6 +539,8 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 				}
 				else
 					g_Log.Error("Illegal use of $name",ERR_ENDLINE);		// fall through for all other $xxxx notation
+				val.Flags&=~(VF_RELOC|VF_SEGMASK);			// remove reloc flag and segment number: we're returning an immediate value
+				val.Flags|=(SN_NONE&VF_SEGMASK);			// not in a segment
 				return val;
 			}
 			for(pMbr=pLabel->m_pMembers;pMbr;pMbr=pMbr->m_pNext)	// iterate list of members
@@ -541,6 +549,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 				if(strcmp(pMbr->m_pLabel->m_Name,member)==0)			// find member by name
 				{
 					val.Value+=pMbr->m_pLabel->m_Size;		// found: add its offset
+					val.pLabel=pMbr->m_pLabel;
 					break;									// and stop looking
 				}
 			}
@@ -552,8 +561,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 			pLabel=pMbr->m_pLabel;							// in case member is itself an array, structure ou union
 			continue;							
 		}
-
 		break;												// done with complex notation
-	}
+	} // for (complex)
 	return val;
 }

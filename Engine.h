@@ -7,6 +7,8 @@
 class CEngine: public CParser
 {
 public:
+	int GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabel, int stacksize, int* pFlags=NULL, int* pImmed=NULL);	// generate macro code to access variables
+	int ParseParams(STR* pLine, CProc* pProc);
 	CEngine();												// constructor
 	~CEngine();
 	void Reset();											// reset macro invocation counters (for next pass)
@@ -27,7 +29,7 @@ public:
 	int m_InCalldef;										// flag: inside a calltype def
 	int m_Depth;											// nesting level for macros/source file
 	int m_Recursivity;										// maximum nesting level
-	int m_Flags;											// flags for data declaration (VAR, CTE, etc.)
+	int m_CmdFlags;											// flags for data declaration (VAR, CTE, etc.)
 
 	int Alias(STR label, STR cmd, STR* pLine);				// various commands
 	int Align(STR label, STR cmd, STR* pLine);
@@ -44,12 +46,14 @@ public:
 	int EndProc(STR label, STR cmd, STR* pLine);
 	int EndType(STR label, STR cmd, STR* pLine);
 	int Enum(STR label, STR cmd, STR* pLine);
+	int Equate(STR label, STR cmd, STR* pLine);
 	int Even(STR label, STR cmd, STR* pLine);
 	int Forbid(STR label, STR cmd, STR* pLine);
 	int Ifs(STR label, STR keyword, STR* pLine);
 	int Implements(STR label, STR cmd, STR* pLine);
 	int Include(STR label, STR cmd, STR* pLine);
 	int Macro(STR label, STR cmd, STR* pLine);
+	int Move(STR label, STR cmd, STR* pLine);
 	int NewObject(STR label, STR cmd, STR* pLine);
 	int Params(STR label, STR cmd, STR* pLine);
 	int Proc(STR label, STR cmd, STR* pLine);
@@ -83,6 +87,7 @@ protected:
 	CMacro m_GetRetval;										// special macro to get return value (in caller)
 	CMacro m_PutRetval;										// special macro to set return value (in epilog)
 	CMacro m_ImmedData;										// special macro for immediate parameters
+	CMacro m_NewDel;										// special macro for new and delete commands (on objects)
 private:
 	CChain* m_pCallerChain;									// chain of calling macro names, stored as labels
 };

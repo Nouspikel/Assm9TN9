@@ -463,15 +463,15 @@ void CObjectfile::NextRec(int bytes, int chars)
 		if(m_RecLen+(2*bytes)+chars+3<80) return;			// room enough
 	}
 
-	m_File.put('F');										// write F tag (end-of-record)
-	for(i=m_RecLen+1;i<78;i++)								// fill the rest with spaces
-		m_File.put(' ');
+	m_File.put('F');										// write F tag (end-of-record)  TODO: make this optional
+//	for(i=m_RecLen+1;i<78;i++)								// fill the rest with spaces
+//		m_File.put(' ');
 	if(m_AddCR) 
 		m_File.put('\n');									// add end-of-line (2 bytes)
 	else
 	{
-		m_File.put(' ');									// or just two more spaces
-		m_File.put(' ');
+//		m_File.put(' ');									// or just two more spaces
+//		m_File.put(' ');
 	}
 
 	m_RecLen=0;												// start new record

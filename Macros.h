@@ -42,7 +42,7 @@ public:
 	CMacro* m_pProlog;					// prolog macros (can only be one)
 	CMacro* m_pEpilog;					// list of epilog macros
 	CMacro* m_pCaller;					// list of caller macros
-
+	int	m_Flags;						// flags
 	CCalltype();						// constructors
 	CCalltype(STR name);
 	~CCalltype();						// destructor

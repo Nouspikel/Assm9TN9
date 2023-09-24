@@ -217,9 +217,11 @@ CValue CParser::EvalExpression(STR* pLine, int digits, int level)
 
 	while((**pLine)&&(digits>0))						// loop at this level of evaluation
 	{
-		SkipSeps(pLine," \t");
 		switch(**pLine)									// operator
 		{
+		case ' ':										// space before comment
+		case '\t':
+			return value1;								// stop here
 		case '*':										// mutiplication
 			(*pLine)++;
 			SkipSeps(pLine," \t");
@@ -253,7 +255,7 @@ CValue CParser::EvalExpression(STR* pLine, int digits, int level)
 		case '+':										// addition
 			(*pLine)++;
 			SkipSeps(pLine," \t");
-			value2=EvalExpression(pLine,digits,2);
+			value2=EvalExpression(pLine,digits,2);		// eval next term at level 2
 			if(value2.Flags&VF_REF)
 				g_Log.Error("No math allowed on REF labels",ERR_MISCODE);
 			else if(value2.Flags&VF_RELOC)
@@ -339,9 +341,8 @@ CValue CParser::EvalExpression(STR* pLine, int digits, int level)
 			break;
 		default:											// any other char: stop here
 			return value1;	
-		}
-		
-	}
+		} //switch **pLine
+	} //while
 	return value1;
 }
 
@@ -659,10 +660,12 @@ char* CParser::_strcata(char *str1, const char *str2)
 //--------------------------------------------------------
 // Concatenates string, allocating new space
 //--------------------------------------------------------
-char* CParser::_strcata(CSTR str1, CSTR str2)
+char* CParser::_strcata(CSTR str1, CSTR str2, int del)
 {
 	STR str;
 	size_t len=0;
+
+	if((str1==NULL)&&(str2==NULL)) return NULL;			// safety check
 
 	if(str1)len=strlen(str1);							// size of first string
 	if(str2) len+=strlen(str2);							// size of second string
@@ -673,6 +676,9 @@ char* CParser::_strcata(CSTR str1, CSTR str2)
 	str[0]=0;											// empty buffer
 	if(str1) strcat(str,str1);							// concatenate both strings
 	if(str2) strcat(str,str2);
+
+	if(del&0x01) free((void*)str1);						// delete objects if requested
+	if(del&0x02) free((void*)str2);
 
 	return str;											// return new copy
 }

@@ -167,6 +167,7 @@ main(int argc, char *argv[])
 	g_Log.Open("Test.txt");					// TODO: use default filename "Log.txt" if none provided
 
 	g_Engine.Parse(NULL,"Test.s");				// pass 1
+	g_Engine.Reset();		
 	g_Symbols.SetPass(2);
 
 	g_Output.Header();

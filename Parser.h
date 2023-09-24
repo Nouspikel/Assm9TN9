@@ -15,7 +15,7 @@ public:
 	long GetBinary(STR* pLine);
 	STR _strndup(CSTR str, int n);
 	STR _strclip(CSTR str, CSTR end);
-	STR _strcata(CSTR str1, CSTR str2);
+	STR _strcata(CSTR str1, CSTR str2, int del=0);
 	STR _strcatap(CSTR str1, CSTR str2, CSTR str3);
 	int EvalCondition(STR* pLine, int level);
 	int EvalComparison(STR* pLine, int term1=-1);

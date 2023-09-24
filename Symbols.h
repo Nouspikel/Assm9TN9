@@ -7,6 +7,7 @@
 class CSymbols
 {
 public:
+	CLabel* FindMember(STR member, STR classname);
 	int Pass;				// pass number
 	int SegNb;				// next segment number
 	int m_LastAnon;			// last anonymous label so far
@@ -43,5 +44,5 @@ public:
 protected:
 		CLabel*	m_pLastRef;	// last ref
 
-		STR _strcata(const STR str1, const STR str2);
+		STR _strcata(const STR str1, const STR str2, int del=0);
     };
