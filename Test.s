@@ -15,46 +15,84 @@ CT_REGPTR EQU 5
 
 SAVR9 EQU 0
 
-		CSEG	"TEST","$DATA"
+		CSEG	"TEST"
+	B	@START
 
-* Class to test member variables
-CL1		CLASS
-MB1		DATA	>1122
-		ENDC
+CL1	CLASS
+MB1	DATA	0
 
-* Global variables
-		VAR:
-SAVR1	DATA	9
-SAVR2	DATA	0
-VAR1	DATA[3][2]	{1,2,3,4,5,6}
-VAR2	DATA	>3344		
-OBJ1	CL1	
-PTR1	CL1*	OBJ1	
+CL1	PROC
+	B	*11	
+	
+T1	TEXT "1234"
+D1	DATA 0
+B1	BYTE 1,2
+	PARAM T1,D1,B1
 
-* Test regular assembly addressing modes			
-		MOVE	@VAR2,R1				symbolic, register
-		MOVE	12,*1					immediate, indirect
-		MOVE	"ab",*R1+				text, incremented
-		MOVE	@VAR2+12,@VAR2(5)		symbolic+offset, symbolic indexed
-		MOVE	@VAR2+34(R2),@>A004		symbolic+offset indexed, absolute
-		MOVE	@>BCCC(R1),R3			absolute, indexed
+	ENDP
 
-* Arrays and structures
-		MOVE	@VAR1[0][0],@VAR1[2][1]
+DESTROY	PROC
+	B	*11
+	ENDP
 
-* Test moving more than 1 word
-		MOVE	@VAR2,@VAR1				smaller into larger
-		MOVE	@VAR1,@VAR1				same size
-		MOVE	@VAR1,*3				larger into smaller
-		MOVE	@VAR1,*3+				should fit
+PR2	PROCW	>83E0
+	RTWP
+	ENDP
 
-* Test access to member variables
-		MOVE	@OBJ1,@OBJ1				entire object
-		MOVE	*PTR1,*PTR1				entire object through pointer
-		MOVE	@VAR2,@OBJ1.MB1			member through object
-		MOVE	@VAR2,*PTR1->MB1		member through pointer
-		MOVE	@VAR2,*1->CL1:MB1		member through register
+	ENDC
 
+DUMMY DATA	>1234
+PTR1 CL1*	0
+OB1  CL1	"5678",PTR1,>12
+
+
+* Initialisation 
+* --------------
+* User must include this macro at start of program / segment:
+*	OOINIT	stackname,stacksize
+
+* This macro expands as:
+START	BLWP	@OOINIT	
+	CTE DATA	HEAP		stack address	
+	CTE DATA	256			size of dynamic stack (can be 0)
+	CTE DATA	$INIOBJ:TEST		list of objects to init in TEST segment	
+
+* Construction
+* ------------
+*	NEW	PTR1,class(initialisation)	This macro expands as:
+
+	BLWP	@OONEW			create new object, return with dedicated workspace !
+	DATA	PTR1			adress of pointer to future object		
+	DATA	$INICLASS:CL1	class	v-table init data at end of class code
+	PASSPARAMS				macro to pass parameters to constructor (use R3 indexed variables)
+	BL	@OONEW2				call constructor (with current workspace, constructor ptr in *R1, returns with RTWP)
+
+* Test procedure call
+* -------------------
+	MOV	@PTR1,R1
+	BLWP @PR2:CL1(R1)
+
+* Destruction
+* -----------
+*	DELETE PTR1		this macro expands as:
+
+	BLWP	@OODEL
+	DATA	PTR1		object ptr
+	DATA	$INICLASS:CL1	v-table init data at end of class code
+
+
+* Termination
+* ----------- 
+* User should include this macro at end of program/segment
+*	OOEND
+
+* This macro expands as:
+	BLWP	@OOEND		
+	DATA	$INIOBJ:TEST
+
+	COPY "OONEEDED.S"
+
+HEAP	DATA[256]
 		CEND
 		END
 

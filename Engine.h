@@ -14,8 +14,8 @@ public:
 	void Reset();											// reset macro invocation counters (for next pass)
 	int Parse(CMacro *pMacro, STR filename);				// main parsing routine
 	int Command(STR label, STR cmd, PTR value, STR* pLine);	// command dispatcher
-	CLabel* DataLabel(STR Name, CType* pType, CClass* pClass=NULL);				// handle data label
-	CLabel* CodeLabel(STR Name, CType* pType, CClass* pClass=NULL);				// handle code label
+	CLabel* DataLabel(STR Name, CType* pType, CClass* pClass=NULL);				// create data label
+	CLabel* CodeLabel(STR Name, CType* pType=NULL, CClass* pClass=NULL);		// create code label
 	CLabel* MakeLabel(STR Name, CType* pType, STR scope);	// create label with a scope
 	int ParseCall(STR* pLine, STR macroname);				// parse a proc call
 	int DeclareData(STR label, STR opcode,PTR payload, STR* pLine);		// data declaration inline
@@ -25,6 +25,7 @@ public:
 	int InitArray(STR* pLine, CLabel* pLabel, int ofptrs);	// array initialization on declaration line
 	int InitObject(CClass* pClass, STR* pLine, int inarray=0);		// object initialization on declaration line
 	CValue ResolveName(STR* pLine, int digits=4);			// resolve label name (override CParser)
+	static void ListObjects(CAVLnode* pNode, int i);				// generate object intialization list
 
 	int m_InCalldef;										// flag: inside a calltype def
 	int m_Depth;											// nesting level for macros/source file

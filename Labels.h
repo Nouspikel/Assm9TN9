@@ -12,24 +12,6 @@ public:
 	CValue();				// default constructor
 };
 
-class CSegment
-{
-public:
-	int m_OldByte;
-	STR m_Name;				// segment name
-	int m_Size;				// size in bytes
-	int m_PC;				// current offset
-	int m_Flags;			// segment type: code vs data, ROMable, etc
-	int m_Number;			// internal number for output file
-	CSegment* m_pDataseg;	// associated data segment (for code segments)
-
-	CSegment();				// default constructor
-	CSegment(STR name);		// constructuor with name
-	CSegment(STR name, int flags);	// constructor with name and flags
-	CSegment(STR name, int flags, int number);	// constructor with name, flags and segment number
-};
-
-
 class CChain
 {
 public:
@@ -45,6 +27,25 @@ public:
 	CChain *m_pNext;
 	CLabel *m_pLabel;
 };
+
+class CSegment
+{
+public:
+	int m_OldByte;
+	STR m_Name;				// segment name
+	int m_Size;				// size in bytes
+	int m_PC;				// current offset
+	int m_Flags;			// segment type: code vs data, ROMable, etc
+	int m_Number;			// internal number for output file
+	CSegment* m_pDataseg;	// associated data segment (for code segments)
+	CChain m_Objects;		// list of objects to initialize
+
+	CSegment();				// default constructor
+	CSegment(STR name);		// constructuor with name
+	CSegment(STR name, int flags);	// constructor with name and flags
+	CSegment(STR name, int flags, int number);	// constructor with name, flags and segment number
+};
+
 
 
 class CType
@@ -95,7 +96,7 @@ public:
 class CProc : public CLabel
 {
 public:
-	CProc(STR name, int type, int value);
+	CProc(STR name, int type, CSegment* pSegment);
 	int	m_Uses;				// writable registers
 	CChain* m_pParams;		// parameter list
 	CLabel* m_pRetval;		// return value
@@ -113,11 +114,12 @@ public:
 	CClass(STR name);
 	CClass();
 
-	CClass *m_pBaseClass;
-	int m_Heritance;
-	CChain* m_pImplements;
-	CChain* m_pFriends;
-	CChain* m_pMembers;
+	CClass *m_pBaseClass;	// base class ptr
+//	int m_Heritance;		// type of inheritance
+	CChain* m_pImplements;	// list of implemented interfaces
+	CChain* m_pFriends;		// list of friend functions
+	CChain* m_pMembers;		// list of member procs
+	int	m_IniClass;			// PC address of v-tab init data
 };
 
 

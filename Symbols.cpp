@@ -148,6 +148,7 @@ void CSymbols::ResetCalltype(CAVLnode* pNode, int i)
 	for(pMac=pType->m_pCaller;pMac!=NULL;pMac=pMac->m_pNext)	// ditto for list of caller macros
 		pMac->m_Invocations=0;
 }
+
 //--------------------------------------------------------
 // Fix REF chain: each occurence points to the previous one
 //--------------------------------------------------------

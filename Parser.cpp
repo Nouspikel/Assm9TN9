@@ -135,19 +135,19 @@ CValue CParser::EvalTerm(STR* pLine, int digits)
 		{
 			(*pLine)+=2;									// skip the 0x
 			sscanf(*pLine,"%x",&val.Value);					// grab hexadecimal number
-			SkipSeps(pLine,"0123456789ABCDEF \t");			// skip it
+			SkipSeps(pLine,"0123456789ABCDEF");				// skip it
 		}
 		else if(*(*pLine+1)=='o')							// 0o
 		{		
 			(*pLine)+=2;									// skip the 0o
 			sscanf(*pLine,"%o",&val.Value);					// grab octal number
-			SkipSeps(pLine,"01234567 \t");					// skip it
+			SkipSeps(pLine,"01234567");						// skip it
 		}
 		else if(*(*pLine+1)=='d')							// 0d
 		{
 			(*pLine)+=2;									// skip the 0d
 			sscanf(*pLine,"%d",&val.Value);						// grab decimal number
-			SkipSeps(pLine,"0123456789 \t");				// skip it
+			SkipSeps(pLine,"0123456789");					// skip it
 		}
 		else if(*(*pLine+1)=='b')							// 0b
 		{
@@ -157,13 +157,13 @@ CValue CParser::EvalTerm(STR* pLine, int digits)
 		else 												// decimal number starting with 0
 		{
 			sscanf(*pLine,"%d",&val.Value);					// grab decimal number
-			SkipSeps(pLine,"0123456789 \t");				// skip it
+			SkipSeps(pLine,"0123456789");					// skip it
 		}
 	}
 	else if((**pLine>'0')&&(**pLine<='9'))					// decimal number not starting with 0
 	{
 			sscanf(*pLine,"%d",&val.Value);					// grab decimal number
-			SkipSeps(pLine,"0123456789 \t");				// skip it
+			SkipSeps(pLine,"0123456789");					// skip it
 	}
 
 	else													// not a number

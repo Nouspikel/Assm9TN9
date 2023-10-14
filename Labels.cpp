@@ -121,14 +121,15 @@ void CLabel::Create(STR name, CType* pType, int size, int flags, CSegment* pSegm
 //--------------------------------------------------------
 // Constructor with name and calling mode
 //--------------------------------------------------------
-CProc::CProc(STR name, int mode, int value)
+CProc::CProc(STR name, int mode, CSegment* pSegment)
 {
 	m_Name=_strdup(name);									// save name and flags
 	m_Flags=mode|LF_PROC;
-	m_Value=value;
+	m_Value=pSegment->m_PC;
 	m_Uses=0xFFFF;											// all registers are usable by default
 	m_pParams=NULL;
 	m_pRetval=NULL;
+	m_pSegment=pSegment;
 }	
 
 

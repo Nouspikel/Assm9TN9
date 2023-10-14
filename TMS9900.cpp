@@ -380,6 +380,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 {
 	CAVLnode* pNode;
 	CLabel* pLabel;
+	CLabel Fake;
 	CChain* pMbr;
 	STR label;
 	STR line;
@@ -430,14 +431,17 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 
 	pLabel=g_Symbols.FindLabel(label,1);					// check labels
 	free(label);											// housekeeping
-	if(!pLabel)
-	{
-		g_Log.Error("Label not found",ERR_ENDLINE);	
-		return val;
-	}
-	SkipSeps(pLine," \t");									// skip spaces
-	val.Value=pLabel->m_Value;								// get value 
 	val.pLabel=pLabel;
+	if(!pLabel)											
+	{
+		if(g_Symbols.Pass>1)
+		{
+			g_Log.Error("Label not found on pass 2",ERR_ENDLINE);
+			return val;
+		}
+		pLabel=&Fake;										// point to fake label for rest of routine
+	}
+	val.Value=pLabel->m_Value;								// get value 
 
 	if(pLabel->m_pSegment)									// unless it's an EQU label
 	{
@@ -555,7 +559,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 			}
 			if(!pMbr)										// not found
 			{
-				g_Log.Error("Structure/union member unknown",ERR_MISCODE);
+				if(g_Symbols.Pass>1) g_Log.Error("Structure/union member unknown",ERR_MISCODE);
 				break;
 			}
 			pLabel=pMbr->m_pLabel;							// in case member is itself an array, structure ou union

@@ -17,11 +17,12 @@ CClass::CClass()
 {
 	m_Name=NULL;
 	m_Flags=LF_CLASS;
-	m_Heritance=0;
+//	m_Heritance=0;
 	m_pBaseClass=NULL;
 	m_pMembers=NULL;
 	m_pImplements=NULL;
 	m_pFriends=NULL;
+	m_IniClass=0;
 	m_Size=2;												// room to save R9
 }
 
@@ -33,11 +34,12 @@ CClass::CClass(STR name)
 {
 	m_Name=_strdup(name);									// save name
 	m_Flags=LF_CLASS;
-	m_Heritance=0;
+//	m_Heritance=0;
 	m_pBaseClass=NULL;
 	m_pMembers=NULL;
 	m_pImplements=NULL;
 	m_pFriends=NULL;
+	m_IniClass=0;
 	m_Size=2;
 }
 
