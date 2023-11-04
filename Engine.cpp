@@ -36,12 +36,15 @@ typedef int (CEngine::*PFCT)(STR,STR,STR*);
 CEngine::CEngine()
 {
 	STR Commands[]={"ALIAS","ALIGN","ALLOW","AORG","CALLDEF","CALLER","CEND","CLASS","CLONE","CONST","COPY","CSEG","CTE","DEF","DELETE","DEMAND","DEND","DSEG",
-		"ELIF","ELSE","ELSEIF","END","ENDC","ENDIF","ENDM","ENDP","ENDT","ENUM","EPILOG","EQU","EVEN","FINAL","FORBID","IF","IMPLEMENTS",
-		"INCLUDE","INTERFACE","MACRO","MOVE","NEW","OPTIONS","PARAM","PEND","PRIVATE","PROC","PROCW","PROLOG","PROTECTED","PSEG","PUBLIC","PUTRETVAL",
+		"ELIF","ELSE","ELSEIF","END","ENDC","ENDIF","ENDM","ENDP","ENDT","ENUM","EPILOG","EQU","EVEN","FINAL","FORBID","FRIEND","GLOBAL","IF","IMPLEMENTS",
+		"INCLUDE","INTERFACE","LOCAL","MACRO","MOVE","NEW","OPTIONS","PARAM","PEND","PRIVATE","PROC","PROCW","PROLOG","PROTECTED","PSEG","PUBLIC","PUTRETVAL",
 		"REF","REQU","RETVAL","RORG","SIZE","SREF","STATIC","STRUCT","TYPEDEF","UNION","USES","VAR"};
 // TODO: commands REPEAT WHILE FOR
 
-	PFCT Values[]={Alias,Align,Allow,Aorg,CallDef,Macro,SegEnd,Class,Clone,VarCte,Include,Segment,VarCte,Def,DeleteObject,Demand,SegEnd,Segment,EndBlock,EndBlock,EndBlock,EndBlock,EndClass,EndBlock,EndBlock,EndProc,EndType,Enum,Macro,Equate,Even,VarCte,Forbid,Ifs,Implements,Include,Class,Macro,Move,NewObject,0,Params,SegEnd,VarCte,Proc,Proc,Macro,VarCte,Segment,VarCte,PutRetval,Ref,Equate,Retval,Rorg,Size,Ref,VarCte,Struct,Typdef,Struct,Uses,VarCte}; 
+	PFCT Values[]={Alias,Align,Allow,Aorg,CallDef,Macro,SegEnd,Class,Clone,VarCte,Include,Segment,VarCte,Def,DeleteObject,Demand,SegEnd,Segment,
+		EndBlock,EndBlock,EndBlock,EndBlock,EndClass,EndBlock,EndBlock,EndProc,EndType,Enum,Macro,Equate,Even,VarCte,Forbid,Friend,VarCte,Ifs,Implements,
+		Include,Class,VarCte,Macro,Move,NewObject,0,Params,SegEnd,VarCte,Proc,Proc,Macro,VarCte,Segment,VarCte,PutRetval,
+		Ref,Equate,Retval,Rorg,Size,Ref,VarCte,Struct,Typdef,Struct,Uses,VarCte}; 
 
 	m_pTypedef=NULL;												// init member variables
 	m_pMacrobody=NULL;
@@ -56,7 +59,7 @@ CEngine::CEngine()
 	m_InMacro=0;
 	m_CmdFlags=0;
 	
-	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,62);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
+	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,65);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
 
 	STR Macnames[]={"GETRETVAL","IMMEDATA","PASSPARAMS","PUTRETVAL"};
 	CMacro* Macptrs[]={&m_GetRetval,&m_ImmedData,&m_PassParams,&m_PutRetval};
@@ -874,6 +877,8 @@ int CEngine::Segment(STR label, STR cmd, STR* pLine)
 //--------------------------------------------------------
 int CEngine::SegEnd(STR label, STR cmd, STR* pLine)
 {
+	m_CmdFlags&=~(CF_GLOBAL|CF_GLOBAL1|CF_LOCAL|CF_LOCAL1);	// clear global and local flags
+
 	switch(g_Symbols.pCurSeg->m_Flags&0x0F)					// current segment type
 	{
 	case SF_PSEG:
@@ -942,7 +947,7 @@ void CEngine::ListObjects(CAVLnode* pNode, int i)
 	g_Symbols.pCurSeg=pSeg;									// put code into this segment
 
 	name=g_Engine._strcata("$INIOBJ:",pSeg->m_Name);		// create label pointing here with name $INIOBJ:segment_name
-	g_Engine.CodeLabel(name);										
+	if(g_Symbols.Pass<2) g_Engine.CodeLabel(name);										
 	free(name);
 
 	for(pChain=pSeg->m_Objects.m_pNext;pChain;pChain=pChain->m_pNext)	// walk object chain
@@ -1066,7 +1071,7 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 
 			for(pParent=g_Symbols.pCurClass->m_pBaseClass;pParent;pParent=pParent->m_pBaseClass)	// iterate all parent classes
 			{
-				pProc2=(CProc*)CChain::Find(name,pParent->m_pMembers);	// see if it exists in parents
+				pProc2=(CProc*)CChain::Find(label,pParent->m_pMembers);	// see if it exists in parents
 				if(pProc2)									// base version found
 				{	
 					if(pProc2->m_Flags&LF_FINAL)			// make sure parent wasn't final
@@ -1078,6 +1083,15 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 				}
 			}
 			pProc=new CProc(label,mode,g_Symbols.pCurSeg);	// create proc with current address 
+			if(m_CmdFlags&CF_PUBLIC1) pProc->m_Flags|=LF_PUBLIC;	// set object-oriented flags (if any)
+			else if(m_CmdFlags&CF_PROTECTED1) pProc->m_Flags|=LF_PROTECTED;
+			else if(m_CmdFlags&CF_PRIVATE1) pProc->m_Flags|=LF_PRIVATE;
+			else if(m_CmdFlags&CF_PUBLIC) pProc->m_Flags|=LF_PUBLIC;
+			else if(m_CmdFlags&CF_PROTECTED) pProc->m_Flags|=LF_PROTECTED;
+			else if(m_CmdFlags&CF_PRIVATE) pProc->m_Flags|=LF_PRIVATE;
+			else pProc->m_Flags|=LF_PUBLIC;					// public by default
+			if(m_CmdFlags&CF_LOCAL1) pProc->m_Flags|=LF_LOCAL;	// set scope flags
+			else if((m_CmdFlags&CF_LOCAL)&&(!(m_CmdFlags&CF_GLOBAL1))) pProc->m_Flags|=LF_LOCAL;
 			g_Symbols.pCurClass->m_pMembers=CChain::Add(pProc,g_Symbols.pCurClass->m_pMembers,1);	// add as a new member
 			name=_strcata(label,":");
 			name=_strcata(name,g_Symbols.pCurClass->m_Name,1);	// append current class name
@@ -1273,7 +1287,7 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 int CEngine::EndProc(STR label, STR cmd, STR* pLine)
 {
 	g_Symbols.pCurProc=NULL;								// no more current procedure
-	m_CmdFlags=0;											// clear all command flags
+	m_CmdFlags&=~CF_ALL;									// clear all command flags
 	m_CurrFlags=0;											// clear all typedef flags
 	return 0;
 }
@@ -1632,6 +1646,34 @@ int CEngine::VarCte(STR label, STR keyword, STR* pLine)
 			else
 				m_CmdFlags|=CF_STATIC1;						
 		}		
+		else if(strcmp(cmd,"LOCAL")==0)						// label is local (scope limited to segment)
+		{	
+			if(**pLine==':')
+			{
+				m_CmdFlags|=CF_LOCAL;						
+				m_CmdFlags&=~CF_GLOBAL;						// thus not global					
+				return 0;
+			}
+			else
+			{
+				m_CmdFlags|=CF_LOCAL1;
+				m_CmdFlags&=~CF_GLOBAL1;									
+			}
+		}		
+		else if(strcmp(cmd,"GLOBAL")==0)					// label is global (scope is entire program)
+		{	
+			if(**pLine==':')
+			{
+				m_CmdFlags|=CF_GLOBAL;						
+				m_CmdFlags&=~CF_LOCAL;						// thus not local					
+				return 0;
+			}
+			else
+			{
+				m_CmdFlags|=CF_GLOBAL1;
+				m_CmdFlags&=~CF_LOCAL1;						// thus not local					
+			}
+		}		
 		else break;											// other command (presumably data type)
 
 		SkipSeps(pLine,": \t");								// skip separators, including : 
@@ -1645,10 +1687,15 @@ int CEngine::VarCte(STR label, STR keyword, STR* pLine)
 		if((m_pTypedef)&&(m_TypeType>2))
 			;												// error: No data allowed within TYPEDEF
 		DeclareData(label,cmd,pNode->payload,pLine);		// handle data declaration
-		free(cmd);
 	}
-	m_CmdFlags&=~(CF_VAR1|CF_CTE1|CF_PARAM1|CF_CONST1|CF_STATIC1);		// clear temporary flags
+	else if((pNode=g_Symbols.Classes.find(cmd)))			// check if it's a class name
+	{
+		DeclareObject(label,(CClass*)pNode->payload,pLine);	// declare an object
+	}
 
+	m_CmdFlags&=~(CF_VAR1|CF_CTE1|CF_PARAM1|CF_CONST1|CF_STATIC1|CF_LOCAL1|CF_GLOBAL1);		// clear temporary flags
+	
+	if(cmd) free(cmd);
 	return 0;
 }
 
@@ -1707,7 +1754,10 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 					g_Log.Error("Label declared twice",ERR_MISCODE);
 				else
 				{
-					s1=g_Symbols.ScopeLabel(label);			// generate decorated name
+					if((m_CmdFlags&CF_LOCAL1)||(m_CmdFlags&CF_GLOBAL1))
+						s1=g_Symbols.ScopeLabel(label,0x05);	// generate decorated name without proc
+					else
+						s1=g_Symbols.ScopeLabel(label);		// generate decorated name
 					pLabel=DataLabel(s1,pType);				// check/create it
 					free(s1);
 				}
@@ -2377,6 +2427,11 @@ CValue CEngine::ResolveName(STR* pLine, int digits)
 		val.Flags=(pLabel->m_pSegment->m_Number&VF_SEGMASK);	// set segment number
 		if((pLabel->m_pSegment->m_Number!=SN_AORG)&&(pLabel->m_pSegment->m_Number!=SN_NONE))
 			val.Flags|=VF_RELOC;							// add reloc flag unless it's AORG or EQUate
+		if((pLabel->m_Flags&LF_LOCAL)&&(g_Symbols.pCurSeg)&&(pLabel->m_pSegment!=g_Symbols.pCurSeg)&&(pLabel->m_pSegment!=g_Symbols.pCurSeg->m_pDataseg))
+		{
+			g_Log.Error("LOCAL label accessed from another segment",ERR_ENDLINE);
+			return val;
+		}
 	}
 	else val.Flags|=(SN_NONE&VF_SEGMASK);					// otherwise set "no segment" flag
 
@@ -2699,6 +2754,12 @@ int CEngine::EndClass(STR label, STR cmd, STR* pLine)
 	CProc* pProc;
 	STR s;
 
+	if(!g_Symbols.pCurClass)
+	{
+		g_Log.Error("ENDC encounterd without matching CLASS or INTERFACE",ERR_WARNING);
+		return 0;
+	}
+
 	if(g_Symbols.Pass<2)									// only check on pass 1
 	{
 		for(pChain=g_Symbols.pCurClass->m_pImplements;pChain;pChain=pChain->m_pNext)	// iterate list of implemented interfaces
@@ -2761,7 +2822,7 @@ int CEngine::EndClass(STR label, STR cmd, STR* pLine)
 
 	g_Symbols.pCurClass=NULL;								// no more current class
 	m_CurrFlags=0;											// clear all typedef flags
-	m_CmdFlags=0;											// clear all command flags
+	m_CmdFlags&=~CF_ALLCL;									// clear all command flags
 
 	if(g_Symbols.pCurProc)									// in case we're in a proc
 	{
@@ -2771,6 +2832,7 @@ int CEngine::EndClass(STR label, STR cmd, STR* pLine)
 
 	return 0;
 }
+
 //--------------------------------------------------------
 // Interfaces implemented	IMPLEMENTS
 
@@ -2808,6 +2870,53 @@ int CEngine::Implements(STR label, STR cmd, STR* pLine)
 		FindSeps(pLine,",");
 		SkipSeps(pLine," \t\n");
 	}
+	return 0;
+}
+
+//--------------------------------------------------------
+// List of friend functions	  FRIEND
+//--------------------------------------------------------
+int CEngine::Friend(STR label, STR cmd, STR* pLine)
+{
+	CLabel* pLab=NULL;
+	STR label1=NULL;
+
+	if(g_Symbols.pCurClass==NULL)
+	{
+		if(g_Symbols.Pass==1) g_Log.Error("FRIEND is only valid within a CLASS",ERR_ENDLINE);
+		return 1;
+	}
+
+	while(1)												// can be more than one
+	{
+		label1=GrabLabel(pLine);							// grab label name 
+		if(label1==NULL)									// there must be at least one
+		{
+			if(g_Symbols.Pass==1) g_Log.Error("Expected syntax: FRIEND proc1,proc2,etc.",ERR_ENDLINE);
+			return 1;
+		}
+		if(g_Symbols.Pass==1)
+		{
+			g_Symbols.pCurClass->m_pFriends=CChain::Add(label1,g_Symbols.pCurClass->m_pFriends,-1);	// add name at end of chain
+		}
+		else												// pass 2
+		{
+			pLab=g_Symbols.FindLabel(label1);				// see if label exists
+			if(pLab==NULL)
+			{
+				g_Log.Error("Label not found for FRIEND",ERR_ENDLINE);
+				return 1;
+			}
+			if(!(pLab->m_Flags&LF_PROC)||(pLab->m_Flags&LF_MEMBER))	// make sure it's a non-member proc
+			{
+				g_Log.Error("A FRIEND must be a non-member PROC",ERR_ENDLINE);
+				return 1;
+			}
+		}
+		if(**pLine!=',') break;								// no more
+		(*pLine)++;											// skip the comma
+	}
+
 	return 0;
 }
 
@@ -3365,7 +3474,7 @@ int CEngine::ParseCall(STR* pLine, STR macroname)
 		}
 	}
 	
-	pLabel1=g_Symbols.FindLabel("_P_FLAGS",0);				// see if label already exists
+	pLabel1=g_Symbols.FindLabel("_P_FLAGS");				// see if label already exists
 	if(pLabel1==NULL)										// not yet
 	{
 		pLabel1=new CLabel("_P_FLAGS",NULL,NULL);			// create label object
@@ -3373,7 +3482,7 @@ int CEngine::ParseCall(STR* pLine, STR macroname)
 	}
 	pLabel1->m_Value=Flags;
 
-	pLabel1=g_Symbols.FindLabel("_C_TYPE",0);				// see if label already exists
+	pLabel1=g_Symbols.FindLabel("_C_TYPE");					// see if label already exists
 	if(pLabel1==NULL)										// not yet
 	{
 		pLabel1=new CLabel("_C_TYPE",NULL,NULL);			// create label object
@@ -3512,7 +3621,7 @@ CLabel* CEngine::CodeLabel(STR Name, CType* pType, CClass* pClass)
 		return NULL;
 	}
 
-	pLabel=g_Symbols.FindLabel(Name,0);						// see if label exists (scope already provided)
+	pLabel=g_Symbols.FindLabel(Name,2);						// see if label exists (scope already provided, don't check classes)
 
 	if(g_Symbols.Pass==1)									// pass 1
 	{
@@ -3521,6 +3630,15 @@ CLabel* CEngine::CodeLabel(STR Name, CType* pType, CClass* pClass)
 
 		pLabel=new CLabel(Name,g_Symbols.pCurSeg->m_PC,g_Symbols.pCurSeg,pType,pClass);	// create a new label with PC value
 		g_Symbols.Labels.insert(Name,(PTR)pLabel);			// register it
+		if(m_CmdFlags&CF_PUBLIC1) pLabel->m_Flags|=LF_PUBLIC;	// set object-oriented flags (if any)
+		else if(m_CmdFlags&CF_PROTECTED1) pLabel->m_Flags|=LF_PROTECTED;
+		else if(m_CmdFlags&CF_PRIVATE1) pLabel->m_Flags|=LF_PRIVATE;
+		else if(m_CmdFlags&CF_PUBLIC) pLabel->m_Flags|=LF_PUBLIC;
+		else if(m_CmdFlags&CF_PROTECTED) pLabel->m_Flags|=LF_PROTECTED;
+		else if(m_CmdFlags&CF_PRIVATE) pLabel->m_Flags|=LF_PRIVATE;
+		else pLabel->m_Flags|=LF_PROTECTED;					// protected by default
+		if(m_CmdFlags&CF_LOCAL1) pLabel->m_Flags|=LF_LOCAL;	// set scope flag
+		else if((m_CmdFlags&CF_LOCAL)&&(!(m_CmdFlags&CF_GLOBAL1))) pLabel->m_Flags|=LF_LOCAL;
 	}
 	else													// pass 2
 	{
@@ -3545,7 +3663,7 @@ CLabel* CEngine::DataLabel(STR Name, CType* pType, CClass* pClass)
 	STR name2=Name;
 	STR name0;
 
-	pLabel=g_Symbols.FindLabel(Name,0);						// see if label exists (scope already provided)
+	pLabel=g_Symbols.FindLabel(Name,2);						// see if label exists (scope already provided, don't check class)
 
 	if((g_Symbols.pCurSeg->m_pDataseg)&&((m_CmdFlags&CF_VAR1)||((m_CmdFlags&CF_VAR)&&((m_CmdFlags&CF_CTE1)==0))))			// are we in VAR ?
 	{
@@ -3566,9 +3684,13 @@ CLabel* CEngine::DataLabel(STR Name, CType* pType, CClass* pClass)
 					pLabel=new CLabel(Name,g_Symbols.pCurClass->m_Size,NULL,pType,pClass);	// create a new label with current offset in v-table
 					pLabel->m_Flags|=LF_MEMBER;				// set class member flag
 					if(m_CmdFlags&(CF_FINAL|CF_FINAL1)) pLabel->m_Flags|=LF_FINAL;		// set object-oriented flags
-					if(m_CmdFlags&(CF_PUBLIC|CF_PUBLIC1)) pLabel->m_Flags|=LF_PUBLIC;
-					else if(m_CmdFlags&(CF_PROTECTED|CF_PROTECTED1)) pLabel->m_Flags|=LF_PROTECTED;
-					else if(m_CmdFlags&(CF_PRIVATE|CF_PRIVATE1)) pLabel->m_Flags|=LF_PRIVATE;
+					if(m_CmdFlags&CF_PUBLIC1) pLabel->m_Flags|=LF_PUBLIC;	// set object-oriented flags (if any)
+					else if(m_CmdFlags&CF_PROTECTED1) pLabel->m_Flags|=LF_PROTECTED;
+					else if(m_CmdFlags&CF_PRIVATE1) pLabel->m_Flags|=LF_PRIVATE;
+					else if(m_CmdFlags&CF_PUBLIC) pLabel->m_Flags|=LF_PUBLIC;	// set object-oriented flags (if any)
+					else if(m_CmdFlags&CF_PROTECTED) pLabel->m_Flags|=LF_PROTECTED;
+					else if(m_CmdFlags&CF_PRIVATE) pLabel->m_Flags|=LF_PRIVATE;	
+					else pLabel->m_Flags|=LF_PROTECTED;		// protected by default
 				}
 				else										// local to a proc
 				{
@@ -3576,10 +3698,13 @@ CLabel* CEngine::DataLabel(STR Name, CType* pType, CClass* pClass)
 					{
 						pLabel=new CLabel(Name,-g_Symbols.pCurProc->m_Size,NULL,pType,pClass);	// create a new label with negative offset on stack 
 						pLabel->m_Flags|=LF_STACKVAR;		// set stack flag for this variable
+						if((m_CmdFlags&CF_LOCAL1)||(m_CmdFlags&CF_GLOBAL1))
+						{
+							g_Log.Error("Stacked variables cannot be GLOBAL or LOCAL",ERR_ENDLINE);
+						}
 					}
 					else									// proc uses object data space
 						pLabel=new CLabel(Name,g_Symbols.pCurClass->m_Size,g_Symbols.pCurSeg->m_pDataseg,pType,pClass);	// create a new label inside class data space
-					pLabel->m_Flags|=LF_LOCAL;				// set flag: label is local to a proc
 				}
 			}
 			else if(g_Symbols.pCurProc)						// local to a proc
@@ -3588,16 +3713,21 @@ CLabel* CEngine::DataLabel(STR Name, CType* pType, CClass* pClass)
 				{
 					pLabel=new CLabel(Name,-g_Symbols.pCurProc->m_Size,NULL,pType,pClass);	// create local label with negative offset on stack (encoded as immediate value)
 					pLabel->m_Flags|=LF_STACKVAR;			// set stack flag for this variable
+					if((m_CmdFlags&CF_LOCAL1)||(m_CmdFlags&CF_GLOBAL1))
+					{
+						g_Log.Error("Stacked variables cannot be GLOBAL or LOCAL",ERR_ENDLINE);
+					}
 				}
 				else
 					pLabel=new CLabel(Name,g_Symbols.pCurSeg->m_pDataseg->m_PC,g_Symbols.pCurSeg->m_pDataseg,pType,pClass);	// create local label with current offset in segment
-				pLabel->m_Flags|=LF_LOCAL;					// set flag: label is local to a proc
 			}
 			else											// global label
 			{
 				pLabel=new CLabel(Name,g_Symbols.pCurSeg->m_pDataseg->m_PC,g_Symbols.pCurSeg->m_pDataseg,pType,pClass);	// create global label with current offset in segment
 			}
 			g_Symbols.Labels.insert(Name,(PTR)pLabel);		// register it
+			if(m_CmdFlags&CF_LOCAL1) pLabel->m_Flags|=LF_LOCAL;	// set scope flag
+			else if((m_CmdFlags&CF_LOCAL)&&(!(m_CmdFlags&CF_GLOBAL1))) pLabel->m_Flags|=LF_LOCAL;
 		}
 		else												// pass 2
 		{
@@ -3643,7 +3773,6 @@ void CEngine::Reset()
 	m_Depth=0;
 	m_InCalldef=0;
 	m_InMacro=0;
-	m_CmdFlags=0;
 }
 
 //--------------------------------------------------------
@@ -3681,10 +3810,14 @@ int CEngine::DeclareObject(STR label, CClass* pClass,STR* pLine)
 		g_Log.Error("Cannot create an object (pointer) without a label",ERR_ENDLINE);
 		return 1;
 	}
-	
-	s1=g_Symbols.ScopeLabel(label);						// generate decorated name
+
+	if((m_CmdFlags&CF_LOCAL1)||(m_CmdFlags&CF_GLOBAL1))
+		s1=g_Symbols.ScopeLabel(label,0x05);			// generate decorated name without proc
+	else
+		s1=g_Symbols.ScopeLabel(label);					// generate decorated name
 	pLabel=DataLabel(s1,NULL,pClass);					// check/create it
 	free(s1);
+	if(pLabel==NULL) return 1;							// error in data declaration
 
 	if((**pLine=='[')||((**pLine=='*')&&((*pLine)[1]=='[')))	// array declaration ( classname*[] is an array of pointers)
 	{
@@ -4056,7 +4189,7 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 				var2=_strcata(var2,"+",1);
 				var2=_strcata(var2,buf,1);					// change name into name+offset
 			}
-			pLab=g_Symbols.FindLabel("_STACK_R",0);			// prepare indexing registers  
+			pLab=g_Symbols.FindLabel("_STACK_R");			// prepare indexing registers  
 			if(pLab==NULL)									// stack register specified ?										
 				i=10;										// no: use R10 by default
 			else
@@ -4068,7 +4201,7 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 		}
 		else if(pLabel->m_Flags&LF_MEMBER)					// if passed label is a member variable (of this object)
 		{
-			pLab=g_Symbols.FindLabel("_THIS_R",0);			// see if label exists
+			pLab=g_Symbols.FindLabel("_THIS_R");			// see if label exists
 			if(pLab==NULL)										
 				i=9;										// no: use R9 by default
 			else
@@ -4109,7 +4242,7 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 				else
 				{
 					s=GrabLabel(pLine);
-					pLab1=g_Symbols.FindLabel(s);			// find variable
+					pLab1=g_Symbols.FindLabel(s);			// find variable (no scope)
 					if(pLab1==NULL)
 					{
 						g_Log.Error("Label not found for source argument",ERR_ENDLINE);
@@ -4531,7 +4664,7 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 
 	if((type1==8)||(type2==8))								// temporary registers needed
 	{	
-		pLab=g_Symbols.FindLabel("TEMPR1",0);				// is first temp register defined ?
+		pLab=g_Symbols.FindLabel("TEMPR1");					// is first temp register defined ?
 		if(pLab&&(pLab->m_Value&0x000F))					// and not R0 ?
 		{													// then use it without saving it
 			_itoa(pLab->m_Value&0x000F,buf,10);			
@@ -4553,7 +4686,7 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 
 		if(type1==type2)									// both source and dest need registers
 		{
-			pLab=g_Symbols.FindLabel("TEMPR2",0);			// need a second temp register	
+			pLab=g_Symbols.FindLabel("TEMPR2");				// need a second temp register	
 			if(pLab&&(pLab->m_Value&0x000F))						
 			{													
 				_itoa(pLab->m_Value&0x000F,buf,10);			
@@ -4846,6 +4979,7 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 	return 0;
 }
 
+
 // PROBLEM: for member PROC, variables are common to all objects (i.e. static by default). But space reserved in object data space.
 // PROBLEM: how to init objects placed on stack (declared as variables in a stacked proc) ?
 // PROBLEM: how to init objects that are members of other objects ?
@@ -4853,7 +4987,6 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 // TODO: decide if non-virtual BL proc should be in v-table
 
 // TODO: allow access to base-class member when variable does not exist in derived class (use g_Symbols.FindMember).
-// TODO: control access to member data (public), allow friend functions
 // TODO: for all labels, store type in m_pType (create a dummy type for code labels and immediates) 
 // TODO: check USES upon procedure call, issue warning if BL
 // TODO: enforce CONST, implement MUTABLE
@@ -4879,11 +5012,11 @@ v DELETE
   SUPER
   FORWARD
 v VIRTUAL
-  FRIEND
+v FRIEND
 
 Other commands
-GLOBAL	label accessible from anywhere
-LOCAL	label accessible from segment
+v GLOBAL	label accessible from anywhere
+v LOCAL	label accessible from segment
 NAMESPACE ?
 CONST
 MUTABLE

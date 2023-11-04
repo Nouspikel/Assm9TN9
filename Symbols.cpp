@@ -16,9 +16,12 @@
 #include "Parser.h"
 #include "Macros.h"
 #include "Source.h"
+#include "Logfile.h"
 #include "Symbols.h"
 
 extern CSymbols g_Symbols;
+extern CLogfile g_Log;
+
 
 //--------------------------------------------------------
 // Constructor
@@ -161,9 +164,9 @@ void CSymbols::FixRef()
 }
 
 //--------------------------------------------------------
-// Modify label name with scope (proc name / macro number)
+// Modify label name with scope (:classname@procname%macronumber%invocation)
 //--------------------------------------------------------
-STR CSymbols::ScopeLabel(STR name)
+STR CSymbols::ScopeLabel(STR name, int what)
 {
 	STR s=NULL;
 	char buf[6];
@@ -176,19 +179,19 @@ STR CSymbols::ScopeLabel(STR name)
 	}
 
 	s=_strdup(name);
-	if(pCurClass)											// decorate with class name
+	if(pCurClass&&(what&01))								// decorate with class name
 	{
 		s=_strcata(s,":",1);
 		s=_strcata(s,g_Symbols.pCurClass->m_Name,1);		// label:class
 	}
 
-	if(pCurProc)											// decorate with procedure name
+	if(pCurProc&&(what&0x02))								// decorate with procedure name
 	{
 		s=_strcata(s,"@",1);
 		s=_strcata(s,g_Symbols.pCurProc->m_Name,1);			// label@procedure or label:class@procedure
 	}
 
-	if((pCurMacro)&&(name[0]!='_'))							// inside macro: decorate unless label starts with _
+	if((pCurMacro)&&(name[0]!='_')&&(what&0x04))			// inside macro: decorate unless label starts with _
 	{
 		s=_strcata(s,"%",1);								// append %					
 		s=_strcata(s,pCurMacro->m_Name,1);					// append macro name
@@ -200,61 +203,138 @@ STR CSymbols::ScopeLabel(STR name)
 }
 
 //--------------------------------------------------------
-// Find label giving a scope
+// Find label giving a scope (1: add scope, 0: don't add, 2: don't check class)
 //--------------------------------------------------------
 CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 {
-	STR s;
+	STR s1=NULL;
+	STR s2=NULL;
+	STR s3=NULL;
+	STR s4=NULL;
+	STR p;
+	STR p2;
 	char buf[6];
-	CAVLnode* pNode;
+	STR clname=NULL;
+	STR member=NULL;
+	CAVLnode* pNode=NULL;
 	CLabel* pLabel=NULL;
+	CProc* pProc;
 
+	// Class name provided in label name
 
-	if((Scope)&&(!strchr(Name,'@'))&&(!strchr(Name,'%')))	// scope allowed: try it first
+	// label:classname							find member varible/proc, check if public, return label
+	// label:classname@proc						check if proc is public, check if label is param, return label
+	// label:classname%macro%invocation			not allowed (code outside proc in a class)
+	// label:classname@proc%macro%invocation	not accessible (code label inside a proc)
+
+	if((Scope<2)&&(p=strchr(Name,':')))						// label:classname or label:classname@proc syntax
 	{
-		s=_strdup(Name);
-		if(pCurClass||pClass)								// inside a class
+		if(strchr(Name,'%'))	return NULL;				// cannot be a macro label
+		
+		member=_strclip(Name,p);							// extract member name
+		p++;												// skip the : sign
+		if((p2=strchr(p,'@')))								// is proc name provided ?
 		{
-			s=_strcata(s,":",1);							// modify label as name:class
+			clname=_strclip(p,p2);							// yes: isolate class name
+			p2++;											// skip the @ sign
+			pProc=(CProc*)FindMember(p2,clname,NULL,LF_PUBLIC|LF_PROTECTED);			// see if proc is a class member
+			if((pProc==NULL)||((pProc->m_Flags&LF_PROC)==0))	// proc not found
+			{
+				if(clname) free(clname);
+				if(member) free(member);
+				return NULL;
+			}
+			else if(pProc->m_Flags&LF_PROTECTED)			// protected proc ok if current class is equal or derived from specified class
+			{
+				if((pCurClass==NULL)||(pCurClass->FindBaseclass(p)==NULL))
+				{
+					if(clname) free(clname);
+					if(member) free(member);
+					return NULL;
+				}
+			}
+		}
+		else clname=_strdup(p);
+
+		if(pCurClass&&(pCurClass->FindBaseclass(clname)!=NULL))	// current class is derived from specified one 
+			pLabel=FindMember(member,clname,p2,LF_PUBLIC|LF_PROTECTED);		// find in class or base classes
+		else
+			pLabel=FindMember(member,clname,p2,LF_PUBLIC);		// only public members allowed
+		if(clname) free(clname);
+		if(member) free(member);
+		return pLabel;	
+	}
+
+	// Scope not included but allowed
+
+	if((Scope==1)&&(!strchr(Name,'@'))&&(!strchr(Name,'%')))	// try adding scope decoration
+	{
+		s1=_strdup(Name);									// in case no class added
+		if((pCurClass||pClass)&&(!strchr(Name,':')))		// inside a class, class name not provided
+		{
+			s1=_strcata(s1,":",1);							// modify label as name:class
 			if(pClass)
-				s=_strcata(s,pClass->m_Name,1);				// use provided class
-			else
-				s=_strcata(s,pCurClass->m_Name,1);			// use current class
+				s1=_strcata(s1,pClass->m_Name,1);			// use provided class
+			else if(pCurClass)
+				s1=_strcata(s1,pCurClass->m_Name,1);		// use current class
 		}
 
-		if((pCurProc)&&(strcmp(pCurProc->m_Name,s)!=0))		// inside procedure, but not the procedure name
+		if((pCurProc)&&(strcmp(pCurProc->m_Name,Name)!=0))	// inside procedure, but not the procedure name
 		{
-			s=_strcata(s,"@",1);							// modify label as name@proc
-			s=_strcata(s,pCurProc->m_Name,1);
+			s2=_strcata(s1,"@");							// modify label as label@proc (or label:class@proc)
+			s2=_strcata(s2,pCurProc->m_Name,1);
 		}
 
-		pNode=g_Symbols.Labels.find(s);						// try to find it
-
-		if((!pNode)&&(pCurMacro)&&(Name[0]!='_'))			// inside macro: decorate unless label starts with _
+		if((pCurMacro)&&(Name[0]!='_'))						// inside macro: decorate unless label starts with _
 		{
-			s=_strcata(s,"%",1);							// append %					
-			s=_strcata(s,pCurMacro->m_Name,1);				// append macro name
-			s=_strcata(s,"%",1);							// append another %					
+			s3=_strcata(s1,"%");							// append %					
+			s3=_strcata(s3,pCurMacro->m_Name,1);			// append macro name
+			s3=_strcata(s3,"%",1);							// append another %					
 			sprintf(buf,"%04X",pCurMacro->m_Invocations);	// append invocation number
-			s=_strcata(s,buf,1);							// label%macroname%invocation or label@proc%macroname%invocation
-			pNode=g_Symbols.Labels.find(s);					// try to find it
+			s3=_strcata(s3,buf,1);							// label%macroname%invocation (or label:class%macroname%invocation)
+
+			s4=_strcata(s2,"%");							// ditto with proc name					
+			s4=_strcata(s4,pCurMacro->m_Name,1);			// append macro name
+			s4=_strcata(s4,"%",1);							// append another %					
+			s4=_strcata(s3,buf,1);							// label@proc%macroname%invocation (or label:class@proc%macroname%invocation)
 		}
 
-		if(pNode)											// label found with scope
+		if(s4) pNode=g_Symbols.Labels.find(s4);				// try to find label@proc%macroname%invocation
+		if(!pNode&&s3) pNode=g_Symbols.Labels.find(s3);		// try to find label%macroname%invocation
+		if(!pNode&&s2) pNode=g_Symbols.Labels.find(s2);		// try to find label@proc
+		if(pNode) pLabel=(CLabel*)pNode->payload;
+		if(!pLabel&&s2)										// try to find proc param in base class
 		{
-			pLabel=(CLabel*)pNode->payload;					// get label object ptr
-			if(pLabel->m_Flags&(LF_REF|LF_SREF))			// ref label
-				m_pLastRef=pLabel;							// remember it (to fix chain)
-			return pLabel;									// found label in scope
+			if(pClass)
+				pLabel=FindMember(Name,pClass->m_Name,pCurProc->m_Name,LF_PUBLIC|LF_PROTECTED);
+			else if(pCurClass&&pCurProc)
+				pLabel=FindMember(Name,pCurClass->m_Name,pCurProc->m_Name,LF_PUBLIC|LF_PROTECTED);
+
 		}
+		if(!pLabel&&s1) pNode=g_Symbols.Labels.find(s1);	// try to find label or label:class
+		if(pNode) pLabel=(CLabel*)pNode->payload;
+		if(!pLabel&&s1)										// try to find member in base class
+		{
+			if(pClass)
+				pLabel=FindMember(Name,pClass->m_Name,NULL,LF_PUBLIC|LF_PROTECTED);
+			else if(pCurClass&&pCurProc)
+				pLabel=FindMember(Name,pCurClass->m_Name,NULL,LF_PUBLIC|LF_PROTECTED);
+		}
+
+		if(s1) free(s1);									// housekeeping
+		if(s2) free(s2);
+		if(s3) free(s3);
+		if(s4) free(s4);
 	}
 
-	if(pNode=g_Symbols.Labels.find(Name))					// scope not allowed or label not found with scope
-	{
-		pLabel=(CLabel*)pNode->payload;						// found without scope
-		if(pLabel->m_Flags&(LF_REF|LF_SREF))				// ref label
-			m_pLastRef=pLabel;								// remember it (to fix chain)
-	}
+	// No scope specifier (or found above)
+
+	if(!pLabel) pNode=g_Symbols.Labels.find(Name);			// try without decoration
+	if(pNode) pLabel=(CLabel*)pNode->payload;				// get label ptr
+
+	if(pLabel&&pLabel->m_Flags&(LF_REF|LF_SREF))			// ref label
+		m_pLastRef=pLabel;									// remember it (to fix chain)
+
 	return pLabel;
 }
 
@@ -283,6 +363,32 @@ char* CSymbols::_strcata(const STR str1, const STR str2, int del)
 
 	return str;											// return new copy
 }
+
+//--------------------------------------------------------
+// Duplicate string with a max number of characters
+//--------------------------------------------------------
+char* CSymbols::_strndup(const char *s, int n)
+{ 
+
+	int len=strlen(s);									// get string length
+	if(n<len) len=n;									// minimum
+
+	char* s2=(char *)malloc(len+1);						// alloc enough space (including endmark)
+	if (s2==NULL) return NULL;							// allocation error
+
+	s2[len]='\0';										// install endmark
+	return (char *)memcpy(s2,s,len);					// duplicate original string content
+} 
+
+//--------------------------------------------------------
+// Creates new string, from ptr to ptr
+//--------------------------------------------------------
+char* CSymbols::_strclip(const char *str, const char *end)
+{
+	if(end<str) return NULL;							// empty or negative size
+	return _strndup(str,end-str);						// duplicate till ptr
+}
+
 
 //--------------------------------------------------------
 // Name of next anonymous label
@@ -324,27 +430,46 @@ void CSymbols::SetPass(int pass)
 //--------------------------------------------------------
 // Find a class member
 //--------------------------------------------------------
-CLabel* CSymbols::FindMember(STR member, STR classname)
+CLabel* CSymbols::FindMember(STR member, STR classname, STR procname, int flags)
 {
 	CClass* pClass;
 	CAVLnode* pNode;
 	CLabel* pLab;
-	STR s;
-	STR s2=NULL;
+	STR s=NULL;
 	
 	pNode=Classes.find(classname);							// see if class exists 
 	if(pNode==NULL) return NULL;							// nope
 	pClass=(CClass*)pNode->payload;
 
-	s=_strcata(member,":");
 
-	for(pLab=NULL;(pLab==NULL)&&pClass;pClass=pClass->m_pBaseClass)
+	for(pLab=NULL;(pLab==NULL)&&pClass;pClass=pClass->m_pBaseClass)	// walk up chain of base classes
 	{
-		s2=_strcata(s,pClass->m_Name);						// variablename:classname
-		pLab=g_Symbols.FindLabel(s2,0);						// find member variable
-	}
+		s=_strcata(member,":");
+		s=_strcata(s,pClass->m_Name,1);						// coin member:classname
+		if(procname)
+		{
+			s=_strcata(s,"@",1);							// coin member:classname@proc
+			s=_strcata(s,procname,1);
+		}
+		if((pNode=g_Symbols.Labels.find(s)))				// find label with this name
+		{
+			pLab=(CLabel*)pNode->payload;					// found
 
-	free(s);
-	if(s2) free(s2);
-	return pLab;
+			if((pLab->m_Flags&flags)==0)					// check if access mode ok
+			{
+				if((g_Symbols.pCurProc==NULL)||(!pClass->IsFriend(g_Symbols.pCurProc->m_Name)))
+				{
+					g_Log.Error("Accessing PROTECTED or PRIVATE member not allowed",ERR_WARNING);
+					pLab=NULL;									// no: forget it
+					continue;
+				}
+			}
+			if(pLab->m_Flags&(LF_REF|LF_SREF))				// ref label
+				m_pLastRef=pLab;							// remember it (to fix chain)
+			if(s) free(s);
+			return pLab;									// found
+		}
+		if(s) free(s);
+	}
+	return NULL;											// not found
 }

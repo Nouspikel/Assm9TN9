@@ -87,8 +87,12 @@
 #define CF_ABSTRACT1 0x10000
 #define CF_STATIC1 0x20000
 #define CF_STATIC2 0x20100
-#define CF_ALL 0x3FFFF
-#define CF_ALLCL 0xFFFFF
+#define CF_LOCAL1  0x40000
+#define CF_GLOBAL1 0x80000
+#define CF_LOCAL 0x100000
+#define CF_GLOBAL 0x200000
+#define CF_ALL 0x01FFF
+#define CF_ALLCL 0x3FFFF
 
 
 // Error levels

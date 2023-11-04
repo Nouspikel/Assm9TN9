@@ -1,98 +1,105 @@
-* Test MOVE instruction
 
-LF_STACKRT EQU 4
-LF_STACKVAR EQU 8
-LF_VIRTUAL EQU 256
-LF_MEMBER EQU >1000
+* Define call type
+* ----------------
 LF_BL EQU 1
-LF_BLWP EQU 2
-CT_SYMBOLIC EQU 0
-CT_INDIRECT EQU 1
-CT_OBJECT EQU 2
-CT_PTR EQU 3
-CT_REGISTER EQU 4
-CT_REGPTR EQU 5
 
-SAVR9 EQU 0
+CT_BL CALLDEF LF_BL
+	ENDT
 
-		CSEG	"TEST"
+	CSEG	"TEST","$DATA"
+	LOCAL:
 	B	@START
 
+* Base class
+* ----------
 CL1	CLASS
-MB1	DATA	0
+	VAR:
+M1 PUBLIC DATA 0
+M2 PROTECTED DATA 0
+M3 PRIVATE DATA 0
 
-CL1	PROC
-	B	*11	
-	
-T1	TEXT "1234"
-D1	DATA 0
-B1	BYTE 1,2
-	PARAM T1,D1,B1
+	FRIEND PROC5
 
+PROC1	PROC CT_BL PUBLIC
+	B	*R11
+C1	DATA	1
+C2	DATA	2
+	PARAM C1
 	ENDP
 
-DESTROY	PROC
+PROC2	PROC CT_BL PROTECTED
 	B	*11
+C3	DATA	3
+C4	DATA	4
+	PARAM C3
 	ENDP
 
-PR2	PROCW	>83E0
-	RTWP
+PROC3	PROC CT_BL PRIVATE 
+C5	DATA	5
+C6	DATA	6
+	PARAM C5
+	B	*R11
 	ENDP
 
 	ENDC
 
-DUMMY DATA	>1234
-PTR1 CL1*	0
-OB1  CL1	"5678",PTR1,>12
+* Derived class
+* -------------
+CL2	CLASS	EXTENDS CL1
+MB1	DATA 0
 
+PROC4	PROC
+	CLR @M1(9)	allowed 1
+	CLR @M2(9)	allowed 2
+	CLR @M3(9)	not allowed 1
+	B *R11
+	ENDP
 
-* Initialisation 
-* --------------
-* User must include this macro at start of program / segment:
-*	OOINIT	stackname,stacksize
+	ENDC
 
-* This macro expands as:
-START	BLWP	@OOINIT	
-	CTE DATA	HEAP		stack address	
-	CTE DATA	256			size of dynamic stack (can be 0)
-	CTE DATA	$INIOBJ:TEST		list of objects to init in TEST segment	
+* Data space
+* ----------
+	VAR:
+OB1  CL1
+OB2 GLOBAL CL2
+V1	LOCAL  DATA 1
+V2	GLOBAL DATA 2	
 
-* Construction
-* ------------
-*	NEW	PTR1,class(initialisation)	This macro expands as:
+* Access member variables
+* -----------------------
 
-	BLWP	@OONEW			create new object, return with dedicated workspace !
-	DATA	PTR1			adress of pointer to future object		
-	DATA	$INICLASS:CL1	class	v-table init data at end of class code
-	PASSPARAMS				macro to pass parameters to constructor (use R3 indexed variables)
-	BL	@OONEW2				call constructor (with current workspace, constructor ptr in *R1, returns with RTWP)
+START	MOV	11,10
+	CLR	@OB1+M1:CL1		allowed 3
+	CLR	@OB1+M2:CL1		not allowed 2
+	CLR	@OB1+M3:CL1		not allowed 3
 
-* Test procedure call
-* -------------------
-	MOV	@PTR1,R1
-	BLWP @PR2:CL1(R1)
+	CLR	@OB1+M1:CL2		allowed 4
+	CLR	@OB1+M2:CL2		not allowed 4
+	CLR	@OB1+M3:CL2		not allowed 5
 
-* Destruction
-* -----------
-*	DELETE PTR1		this macro expands as:
+	B	*10
 
-	BLWP	@OODEL
-	DATA	PTR1		object ptr
-	DATA	$INICLASS:CL1	v-table init data at end of class code
+PROC5	PROC
+	CLR	@OB1+M1:CL1		friend allowed 1
+	CLR	@OB1+M2:CL1		friend allowed 2
+	CLR	@OB1+M3:CL1		friend allowed 3
+	B	*11
 
+PV1	DATA 1
+PV2	LOCAL DATA 2
+PV3 GLOBAL DATA 3
+	ENDP
+	
 
-* Termination
-* ----------- 
-* User should include this macro at end of program/segment
-*	OOEND
-
-* This macro expands as:
-	BLWP	@OOEND		
-	DATA	$INIOBJ:TEST
-
-	COPY "OONEEDED.S"
-
-HEAP	DATA[256]
 		CEND
+
+	CLR	@V1				local in another segment 1
+	CLR	@V2				global in another segment 1
+	CLR	@OB1+M1:CL1		local in another segment 2
+	CLR	@OB2+M1:CL2		global in another segment 2
+	CLR	@PV1
+	CLR	@PV2
+	CLR	@PV3
+
 		END
 

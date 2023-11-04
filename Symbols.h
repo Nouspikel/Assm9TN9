@@ -7,7 +7,6 @@
 class CSymbols
 {
 public:
-	CLabel* FindMember(STR member, STR classname);
 	int Pass;				// pass number
 	int SegNb;				// next segment number
 	int m_LastAnon;			// last anonymous label so far
@@ -32,7 +31,8 @@ public:
 	STR NextAnonym();
 	STR PrevAnonym();
 	CLabel* FindLabel(STR Name, int Scope=0, CClass* pClass=NULL);
-	STR ScopeLabel(STR name);
+	CLabel* FindMember(STR member, STR classname, STR procname=NULL, int flags=LF_PUBLIC);
+	STR ScopeLabel(STR name, int what=0x07);
 	void FixRef();
 	static void ResetPC(CAVLnode* pNode, int i);
  	static void ResetMacro(CAVLnode* pNode, int i);
@@ -45,4 +45,7 @@ protected:
 		CLabel*	m_pLastRef;	// last ref
 
 		STR _strcata(const STR str1, const STR str2, int del=0);
+		STR _strndup(const char* str, int n);
+		STR _strclip(const char* str, const char* end);
+
     };

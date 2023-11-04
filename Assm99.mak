@@ -406,6 +406,7 @@ SOURCE=.\Symbols.cpp
 DEP_CPP_SYMBO=\
 	".\Defines.h"\
 	".\Labels.h"\
+	".\Logfile.h"\
 	".\Macros.h"\
 	".\Parser.h"\
 	".\Source.h"\

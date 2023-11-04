@@ -304,8 +304,10 @@ CSegment::CSegment(STR name, int flags, int number)
 
 
 ///////////////////////////////////////////////////////////
-// CSegment class
+// CChain class
 ///////////////////////////////////////////////////////////
+// Implements a chain of CChain objects. Each points to a label or to a string, depending on the type of chain
+//
 //--------------------------------------------------------
 // Default constructor
 //--------------------------------------------------------
@@ -313,6 +315,7 @@ CChain::CChain()
 {
 	m_pNext=NULL;
 	m_pLabel=NULL;
+	m_Name=NULL;
 }
 
 //--------------------------------------------------------
@@ -322,7 +325,19 @@ CChain::CChain(CLabel* pLab, CChain* pNxt)
 {
 	m_pNext=pNxt;
 	m_pLabel=pLab;
+	m_Name=NULL;
 }
+
+//--------------------------------------------------------
+// Constructor with name instead of label
+//--------------------------------------------------------
+CChain::CChain(char* name, CChain* pNxt)
+{
+	m_pNext=pNxt;
+	m_Name=name;
+	m_pLabel=NULL;
+}
+
 
 //--------------------------------------------------------
 // Copy an existing chain
@@ -337,7 +352,12 @@ CChain::CChain(CChain* pChain)
 
 	for(;pChain;pChain=pChain->m_pNext)
 	{
-		pNew=new CChain(pChain->m_pLabel);
+		if(pChain->m_pLabel)
+			pNew=new CChain(pChain->m_pLabel);
+		else if(pChain->m_Name)
+			pNew=new CChain(pChain->m_Name);
+		else break;										// should never happen
+		
 		pOld->m_pNext=pNew;
 		pOld=pNew;
 	}
@@ -400,11 +420,62 @@ CChain* CChain::Add(CLabel* pLab, CChain* Ptr, int where)
 }
 
 //--------------------------------------------------------
+// Ditto with a string passed instead of a label
+//--------------------------------------------------------
+CChain* CChain::Add(char* name, int where)
+{
+	int b;
+
+	if((name==NULL)||(name[0]==0)) return this;					// sanity check
+
+	if(where==0)												// at start
+	{
+		return new CChain(name,this);							// return new start of chain
+	}
+	else if(where==-1)											// at end
+	{
+		if(m_pNext!=NULL)										// move to end
+			m_pNext->Add(name,where);							// next link
+		else
+			m_pNext=new CChain(name);							// add here, with no more links
+	}
+	else if(where<=2)											// in aphanumric order
+	{
+		if(m_Name!=NULL)
+		{
+			b=strcmp(name,m_Name);								// compare with existing name
+
+			if((b==0)&&(where==1)) return this;					// no duplicates allowed: do not insert
+			
+			if((m_pNext==NULL)||(b>=0))
+				m_pNext=new CChain(name,m_pNext);				// insert here, keep rest of chain if any
+			else	
+				m_pNext->Add(name,where);						// keep walking the chain
+		}
+	}
+	return this;												// return start of chain
+}
+
+//--------------------------------------------------------
+// Static version
+//--------------------------------------------------------
+CChain* CChain::Add(char* name, CChain* Ptr, int where)
+{
+	if(Ptr==NULL)												// empty chain
+		return new CChain(name);								// create new chain
+	else
+		return Ptr->Add(name,where);							// add to existing chain
+}
+
+//--------------------------------------------------------
 // Find a label by name in the chain
 //--------------------------------------------------------
 CLabel* CChain::Find(STR name)
 {
+	if(name==NULL) return NULL;
+
 	if(m_pLabel&&(strcmp(m_pLabel->m_Name,name)==0)) return m_pLabel;	// found
+	if(m_Name&&(strcmp(m_Name,name)==0)) return (CLabel*)0x0001;	// string found
 
 	if(m_pNext) return m_pNext->Find(name);						// next one
 
@@ -435,3 +506,5 @@ int CLabel::Compat(CLabel* pLab)
 
 	return flags;
 }
+
+

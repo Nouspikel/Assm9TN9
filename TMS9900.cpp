@@ -61,7 +61,7 @@ CLabel* CTMS9900::CodeLabel(STR Name)
 		return NULL;
 	}
 
-	pLabel=g_Symbols.FindLabel(Name,0);						// see if label exists (scope already provided)
+	pLabel=g_Symbols.FindLabel(Name,2);						// see if label exists (scope already provided)
 
 	if(g_Symbols.Pass==1)									// pass 1
 	{
@@ -448,6 +448,11 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 		val.Flags=(pLabel->m_pSegment->m_Number&VF_SEGMASK);	// set segment number
 		if((pLabel->m_pSegment->m_Number!=SN_AORG)&&(pLabel->m_pSegment->m_Number!=SN_NONE))
 			val.Flags|=VF_RELOC;							// add reloc flag unless it's AORG or EQUate
+		if((pLabel->m_Flags&LF_LOCAL)&&(g_Symbols.pCurSeg)&&(pLabel->m_pSegment!=g_Symbols.pCurSeg)&&(pLabel->m_pSegment!=g_Symbols.pCurSeg->m_pDataseg))
+		{
+			g_Log.Error("LOCAL label accessed from another segment",ERR_ENDLINE);
+			return val;
+		}
 	}
 	else val.Flags|=(SN_NONE&VF_SEGMASK);					// otherwise set "no segment" flag
 

@@ -15,17 +15,21 @@ public:
 class CChain
 {
 public:
-	static CChain* Add(CLabel* pLab, CChain* Ptr, int where);
+	CChain();
+	CChain(CChain* pLab);
+	CChain(char* name, CChain* pNxt=NULL);
+	CChain(CLabel* pLab, CChain* pNxt=NULL);
+	~CChain();
 	CChain* Add(CLabel* pLab, int where);
+	CChain* Add(char* name, int where);
+	static CChain* Add(CLabel* pLab, CChain* Ptr, int where);
+	static CChain* Add(char* name, CChain* Ptr, int where);
 	static CLabel* Find(STR name, CChain* Ptr);
 	CLabel* Find(STR name);	
-	CChain(CChain* pLab);
-	CChain(CLabel* pLab, CChain* pNxt=NULL);
-	CChain();
-	~CChain();
 
 	CChain *m_pNext;
 	CLabel *m_pLabel;
+	char* m_Name;
 };
 
 class CSegment
@@ -109,6 +113,8 @@ public:
 class CClass: public CLabel
 {
 public:
+	int IsFriend(STR name);
+	CClass* FindBaseclass(STR classname);
 	int m_MaxSize;
 	CLabel* FindLabel(STR name);
 	CClass(STR name);

@@ -54,6 +54,28 @@ CLabel* CClass::FindLabel(STR name)
 	if((pLab=g_Symbols.FindLabel(name,1,this)))				// find label in current class
 		return pLab;										// found
 	if(m_pBaseClass)										// if there is a base class
-		return m_pBaseClass->FindLabel(name);				// try to find it there
+		return m_pBaseClass->FindLabel(name);				// try to find it there, recursively
 	return NULL;											// else not found
 }
+
+//--------------------------------------------------------
+// See if class named is a base class of current one
+//--------------------------------------------------------
+CClass* CClass::FindBaseclass(STR classname)
+{
+	if(strcmp(m_Name,classname)==0) return this;			// match found to current class
+	if(m_pBaseClass)										// if there is a base class
+		return m_pBaseClass->FindBaseclass(classname);		// try to match it, recursively
+	return NULL;											// else not found
+}
+
+//--------------------------------------------------------
+// See if a function is a friend of the current class
+//--------------------------------------------------------
+int CClass::IsFriend(STR name)
+{
+	if(m_pFriends==NULL) return 0;							// this class has no friends
+
+	return(m_pFriends->Find(name)!=NULL);					// return true if name is a friend
+}
+
