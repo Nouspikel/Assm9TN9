@@ -69,7 +69,6 @@
 #define CF_VAR 0x0001
 #define CF_CTE 0x0002
 #define CF_CONST 0x0004
-#define CF_FINAL 0x0004
 #define CF_PARAM 0x0008
 #define CF_PUBLIC 0x0010
 #define CF_PROTECTED 0x0020
@@ -79,7 +78,6 @@
 #define CF_VAR1 0x0200
 #define CF_CTE1 0x0400
 #define CF_CONST1 0x0800
-#define CF_FINAL1 0x0800
 #define CF_PARAM1 0x1000
 #define CF_PUBLIC1 0x2000
 #define CF_PRIVATE1 0x4000
@@ -91,8 +89,12 @@
 #define CF_GLOBAL1 0x80000
 #define CF_LOCAL 0x100000
 #define CF_GLOBAL 0x200000
+#define CF_FINAL 0x400000
+#define CF_FINAL1 0x800000
+#define CF_MUTABLE 0x1000000
+#define CF_MUTABLE1 0x2000000
 #define CF_ALL 0x01FFF
-#define CF_ALLCL 0x3FFFF
+#define CF_ALLCL 0xC3FFFF
 
 
 // Error levels

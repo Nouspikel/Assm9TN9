@@ -116,7 +116,7 @@ public:
 	int IsFriend(STR name);
 	CClass* FindBaseclass(STR classname);
 	int m_MaxSize;
-	CLabel* FindLabel(STR name);
+//	CLabel* FindLabel(STR name);
 	CClass(STR name);
 	CClass();
 

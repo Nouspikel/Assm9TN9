@@ -44,7 +44,7 @@ CClass::CClass(STR name)
 }
 
 
-//--------------------------------------------------------
+/*/--------------------------------------------------------
 // See if data label exists in base classes
 //--------------------------------------------------------
 CLabel* CClass::FindLabel(STR name)
@@ -56,7 +56,7 @@ CLabel* CClass::FindLabel(STR name)
 	if(m_pBaseClass)										// if there is a base class
 		return m_pBaseClass->FindLabel(name);				// try to find it there, recursively
 	return NULL;											// else not found
-}
+} */
 
 //--------------------------------------------------------
 // See if class named is a base class of current one

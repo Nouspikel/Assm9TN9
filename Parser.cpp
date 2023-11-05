@@ -261,6 +261,7 @@ CValue CParser::EvalExpression(STR* pLine, int digits, int level)
 			else if(value2.Flags&VF_RELOC)
 				g_Log.Error("No math allowed on relocatable labels",ERR_MISCODE);
 			value1.Value+=value2.Value;
+			if(value2.Flags&VF_CONST) value1.Flags|=VF_CONST;	// to account for @OB1+MB1 when MB1 is CONST
 			if(level<=2) continue;						// stay at level 2
 			break;
 		case '-':										// substraction

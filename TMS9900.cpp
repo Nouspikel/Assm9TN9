@@ -382,6 +382,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 	CLabel* pLabel;
 	CLabel Fake;
 	CChain* pMbr;
+	CClass* pClass=NULL;
 	STR label;
 	STR line;
 	STR old;
@@ -414,6 +415,40 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 		if(!label) return val;								// error: end of line or malloc error
 	}
 
+	// Resolve SUPER keyword
+
+	if(strcmp(label,"SUPER")==0)							// check label in base class
+	{
+		if(g_Symbols.pCurClass==NULL)
+		{
+			g_Log.Error("SUPER is only valid within a class",ERR_ENDLINE);
+			return val;
+		}
+		if(**pLine=='.')
+			(*pLine)++;										// skip the dot
+		else
+		{
+			g_Log.Error("Expected syntax: SUPER.labelname ",ERR_ENDLINE);
+			return val;
+		}
+		if(g_Symbols.pCurClass->m_pBaseClass==NULL)
+		{
+			g_Log.Error("SUPER ignored within a base class",ERR_WARNING);
+		}
+		else
+		{
+			pClass=g_Symbols.pCurClass->m_pBaseClass;
+			label=GrabLabel(pLine,"@:");					// isolate label name
+			if(!label) return val;							// error: end of line (or malloc error)
+			if(strchr(label,':'))							// class provided
+			{
+				g_Log.Error("Cannot specify :class with SUPER",ERR_ENDLINE);
+				return val;
+			}
+		}
+	}
+
+
 	pNode=g_Symbols.Aliases.find(label);					// check if matches a text alias
 	if(pNode)												// alias found
 	{
@@ -429,7 +464,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 		return val;
 	}
 
-	pLabel=g_Symbols.FindLabel(label,1);					// check labels
+	pLabel=g_Symbols.FindLabel(label,3,pClass);				// check labels
 	free(label);											// housekeeping
 	val.pLabel=pLabel;
 	if(!pLabel)											

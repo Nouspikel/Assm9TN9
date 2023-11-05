@@ -203,7 +203,7 @@ STR CSymbols::ScopeLabel(STR name, int what)
 }
 
 //--------------------------------------------------------
-// Find label giving a scope (1: add scope, 0: don't add, 2: don't check class)
+// Find label giving a scope (1: add scope, 0: don't add, 2: don't check class, 3: SUPER class provided, 5: no inheritance)
 //--------------------------------------------------------
 CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 {
@@ -220,12 +220,9 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 	CLabel* pLabel=NULL;
 	CProc* pProc;
 
+	if((Scope==3)&&(pClass==NULL)) Scope=1;					// SUPER always passes class
+	
 	// Class name provided in label name
-
-	// label:classname							find member varible/proc, check if public, return label
-	// label:classname@proc						check if proc is public, check if label is param, return label
-	// label:classname%macro%invocation			not allowed (code outside proc in a class)
-	// label:classname@proc%macro%invocation	not accessible (code label inside a proc)
 
 	if((Scope<2)&&(p=strchr(Name,':')))						// label:classname or label:classname@proc syntax
 	{
@@ -267,7 +264,7 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 
 	// Scope not included but allowed
 
-	if((Scope==1)&&(!strchr(Name,'@'))&&(!strchr(Name,'%')))	// try adding scope decoration
+	if((Scope&0x01)&&(!strchr(Name,'@'))&&(!strchr(Name,'%')))	// try adding scope decoration
 	{
 		s1=_strdup(Name);									// in case no class added
 		if((pCurClass||pClass)&&(!strchr(Name,':')))		// inside a class, class name not provided
@@ -301,9 +298,9 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 
 		if(s4) pNode=g_Symbols.Labels.find(s4);				// try to find label@proc%macroname%invocation
 		if(!pNode&&s3) pNode=g_Symbols.Labels.find(s3);		// try to find label%macroname%invocation
-		if(!pNode&&s2) pNode=g_Symbols.Labels.find(s2);		// try to find label@proc
+		if(!pNode&&s2&&(Scope!=3)) pNode=g_Symbols.Labels.find(s2);		// try to find label@proc
 		if(pNode) pLabel=(CLabel*)pNode->payload;
-		if(!pLabel&&s2)										// try to find proc param in base class
+		if(!pLabel&&s2&&(Scope!=5))							// try to find proc param in base class
 		{
 			if(pClass)
 				pLabel=FindMember(Name,pClass->m_Name,pCurProc->m_Name,LF_PUBLIC|LF_PROTECTED);
@@ -311,13 +308,13 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 				pLabel=FindMember(Name,pCurClass->m_Name,pCurProc->m_Name,LF_PUBLIC|LF_PROTECTED);
 
 		}
-		if(!pLabel&&s1) pNode=g_Symbols.Labels.find(s1);	// try to find label or label:class
-		if(pNode) pLabel=(CLabel*)pNode->payload;
-		if(!pLabel&&s1)										// try to find member in base class
+		if(!pLabel&&s1&&(Scope!=3)) pNode=g_Symbols.Labels.find(s1);	// try to find label or label:class
+		if(pNode) pLabel=(CLabel*)pNode->payload;			// found
+		if(!pLabel&&s1&&(Scope!=5))										// try to find member in class or base classes
 		{
 			if(pClass)
 				pLabel=FindMember(Name,pClass->m_Name,NULL,LF_PUBLIC|LF_PROTECTED);
-			else if(pCurClass&&pCurProc)
+			else if(pCurClass)
 				pLabel=FindMember(Name,pCurClass->m_Name,NULL,LF_PUBLIC|LF_PROTECTED);
 		}
 

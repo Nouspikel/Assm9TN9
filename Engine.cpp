@@ -37,13 +37,13 @@ CEngine::CEngine()
 {
 	STR Commands[]={"ALIAS","ALIGN","ALLOW","AORG","CALLDEF","CALLER","CEND","CLASS","CLONE","CONST","COPY","CSEG","CTE","DEF","DELETE","DEMAND","DEND","DSEG",
 		"ELIF","ELSE","ELSEIF","END","ENDC","ENDIF","ENDM","ENDP","ENDT","ENUM","EPILOG","EQU","EVEN","FINAL","FORBID","FRIEND","GLOBAL","IF","IMPLEMENTS",
-		"INCLUDE","INTERFACE","LOCAL","MACRO","MOVE","NEW","OPTIONS","PARAM","PEND","PRIVATE","PROC","PROCW","PROLOG","PROTECTED","PSEG","PUBLIC","PUTRETVAL",
+		"INCLUDE","INTERFACE","LOCAL","MACRO","MOVE","MUTABLE","NEW","OPTIONS","PARAM","PEND","PRIVATE","PROC","PROCW","PROLOG","PROTECTED","PSEG","PUBLIC","PUTRETVAL",
 		"REF","REQU","RETVAL","RORG","SIZE","SREF","STATIC","STRUCT","TYPEDEF","UNION","USES","VAR"};
 // TODO: commands REPEAT WHILE FOR
 
 	PFCT Values[]={Alias,Align,Allow,Aorg,CallDef,Macro,SegEnd,Class,Clone,VarCte,Include,Segment,VarCte,Def,DeleteObject,Demand,SegEnd,Segment,
 		EndBlock,EndBlock,EndBlock,EndBlock,EndClass,EndBlock,EndBlock,EndProc,EndType,Enum,Macro,Equate,Even,VarCte,Forbid,Friend,VarCte,Ifs,Implements,
-		Include,Class,VarCte,Macro,Move,NewObject,0,Params,SegEnd,VarCte,Proc,Proc,Macro,VarCte,Segment,VarCte,PutRetval,
+		Include,Class,VarCte,Macro,Move,VarCte,NewObject,0,Params,SegEnd,VarCte,Proc,Proc,Macro,VarCte,Segment,VarCte,PutRetval,
 		Ref,Equate,Retval,Rorg,Size,Ref,VarCte,Struct,Typdef,Struct,Uses,VarCte}; 
 
 	m_pTypedef=NULL;												// init member variables
@@ -59,7 +59,7 @@ CEngine::CEngine()
 	m_InMacro=0;
 	m_CmdFlags=0;
 	
-	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,65);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
+	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,66);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
 
 	STR Macnames[]={"GETRETVAL","IMMEDATA","PASSPARAMS","PUTRETVAL"};
 	CMacro* Macptrs[]={&m_GetRetval,&m_ImmedData,&m_PassParams,&m_PutRetval};
@@ -541,11 +541,13 @@ int CEngine::Alias(STR label, STR cmd, STR* pLine)
 	STR s;
 
 	if((label==NULL)||(*label==0))							// error: no name provided for alias
-			;
+	{
+		g_Log.Error("No label provided for ALIAS",ERR_ENDLINE);
+		return 1;
+	}
 
 	s=_strdup(*pLine);										// copy rest of text
-	if(!s) ;												// malloc erreur
-	g_Symbols.Aliases.insert(label,(PTR)s);					// create alias
+	if(s) g_Symbols.Aliases.insert(label,(PTR)s);			// create alias
 
 	return 0;					
 }
@@ -560,10 +562,16 @@ int CEngine::Typdef(STR label, STR cmd, STR* pLine)
 	CType* pType;
 
 	if(m_pTypedef)
-			;												// error: TYPEDEF command illegal within TYPEDEF/STRUCT/UNION block
+	{
+		g_Log.Error("TYPEDEF command illegal within TYPEDEF/STRUCT/UNION block",ERR_ENDLINE);
+		return 1;
+	}
 
 	if((label==NULL)||(*label==0))							// error: no name provided for typedef
-			;
+	{
+		g_Log.Error("No label provided for TYPEDEF",ERR_CRITICAL);
+		return 1;
+	}
 	
 	pNode=g_Symbols.Types.find(label);								// see if it already exists
 	if(!pNode)												// no: create it
@@ -606,7 +614,10 @@ int CEngine::Size(STR label, STR cmd, STR* pLine)
 	CValue val;
 
 	if(!m_pTypedef)											// are we within a typedef ?
-		;													// error: SIZE is only valid within a TYPEDEF
+	{
+		g_Log.Error("SIZE is only valid within a TYPEDEF block",ERR_ENDLINE);
+		return 1;
+	}
 
 	val=EvalExpression(pLine,4,1);							// grab numeric value
 	if(val.Flags&VF_RELOC)
@@ -638,7 +649,10 @@ int CEngine::Align(STR label, STR cmd, STR* pLine)
 	}
 
 	if((g_Symbols.pCurSeg==NULL)||((g_Symbols.pCurSeg->m_Flags&0x0F)==0))		// outside a typedef
-		;													// warning No current segment, ALIGN ignored
+	{
+		g_Log.Error("No current segment, ALIGN ignored",ERR_ENDLINE);
+		return 1;
+	}
 
 	val=EvalExpression(pLine,4,1);
 	if(val.Flags&VF_RELOC)
@@ -1543,7 +1557,7 @@ int CEngine::Retval(STR label, STR keyword, STR* pLine)
 }
 
 //--------------------------------------------------------
-// Handle data modifiers	VAR CTE CONST
+// Handle data modifiers	VAR CTE CONST FINAL ABSTRACT PRIVATE PROTECTED PUBLIC STATIC GLOBAL LOCAL
 //--------------------------------------------------------
 int CEngine::VarCte(STR label, STR keyword, STR* pLine)
 {	
@@ -1580,13 +1594,23 @@ int CEngine::VarCte(STR label, STR keyword, STR* pLine)
 		{	
 			if(**pLine==':')
 			{
-				m_CmdFlags=m_CmdFlags&~(CF_CONST|CF_FINAL|CF_ABSTRACT)|CF_CONST;	
+				m_CmdFlags=m_CmdFlags&~(CF_MUTABLE)|CF_CONST;	
 				return 0;
 			}
 			else
-				m_CmdFlags=m_CmdFlags&~(CF_CONST1|CF_FINAL1|CF_ABSTRACT1)|CF_CONST1;	
+				m_CmdFlags=m_CmdFlags&~(CF_MUTABLE1)|CF_CONST1;	
 		}		
-		else if(strcmp(cmd,"FINAL")==0)						// proc is final (synonymous to CONST for data)
+		else if(strcmp(cmd,"MUTABLE")==0)					// data is not constant
+		{	
+			if(**pLine==':')
+			{
+				m_CmdFlags=m_CmdFlags&~(CF_CONST)|CF_MUTABLE;					
+				return 0;
+			}
+			else
+				m_CmdFlags=m_CmdFlags&~(CF_CONST1)|CF_MUTABLE1;
+		}
+		else if(strcmp(cmd,"FINAL")==0)						// proc is final
 		{	
 			if(**pLine==':')
 			{
@@ -1685,7 +1709,10 @@ int CEngine::VarCte(STR label, STR keyword, STR* pLine)
 	if(pNode=g_Symbols.Types.find(cmd))						// check if it's a data type
 	{
 		if((m_pTypedef)&&(m_TypeType>2))
-			;												// error: No data allowed within TYPEDEF
+		{
+			g_Log.Error("No data allowed within TYPEDEF",ERR_ENDLINE);
+			return 1;
+		}
 		DeclareData(label,cmd,pNode->payload,pLine);		// handle data declaration
 	}
 	else if((pNode=g_Symbols.Classes.find(cmd)))			// check if it's a class name
@@ -1693,7 +1720,7 @@ int CEngine::VarCte(STR label, STR keyword, STR* pLine)
 		DeclareObject(label,(CClass*)pNode->payload,pLine);	// declare an object
 	}
 
-	m_CmdFlags&=~(CF_VAR1|CF_CTE1|CF_PARAM1|CF_CONST1|CF_STATIC1|CF_LOCAL1|CF_GLOBAL1);		// clear temporary flags
+	m_CmdFlags&=~(CF_VAR1|CF_CTE1|CF_PARAM1|CF_CONST1|CF_STATIC1|CF_LOCAL1|CF_GLOBAL1|CF_FINAL1);		// clear temporary flags
 	
 	if(cmd) free(cmd);
 	return 0;
@@ -1747,7 +1774,7 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 		}
 		else												// label provided
 		{
-			pLabel=g_Symbols.FindLabel(label,1);			// see if it already exists
+			pLabel=g_Symbols.FindLabel(label,5,g_Symbols.pCurClass);			// see if it already exists
 			if(g_Symbols.Pass==1)							// first pass
 			{
 				if(pLabel)									// label should not exist
@@ -2302,7 +2329,7 @@ int CEngine::InitArray(STR* pLine, CLabel* pLabel, int ofptrs)
 }
 
 
-//--------------------------------------------------------
+/*/--------------------------------------------------------
 // Create a label with a given scope
 //--------------------------------------------------------
 CLabel* CEngine::MakeLabel(STR Name, CType* pType, STR scope)
@@ -2344,7 +2371,7 @@ CLabel* CEngine::MakeLabel(STR Name, CType* pType, STR scope)
 		pLabel->m_Flags|=LF_CONST;							// set read-only flag
 
 	return pLabel;
-}
+}*/
 
 //--------------------------------------------------------
 // Resolve text when number is expected: alias, label, etc.
@@ -2355,6 +2382,7 @@ CValue CEngine::ResolveName(STR* pLine, int digits)
 	CLabel* pLabel;
 	CLabel Fake;
 	CChain* pMbr;
+	CClass* pClass=NULL;
 	STR label;
 	STR line;
 	STR old;
@@ -2393,6 +2421,39 @@ CValue CEngine::ResolveName(STR* pLine, int digits)
 		if(!label) return val;								// error: end of line (or malloc error)
 	}
 
+	// Resolve SUPER keyword
+
+	if(strcmp(label,"SUPER")==0)							// check label in base class
+	{
+		if(g_Symbols.pCurClass==NULL)
+		{
+			g_Log.Error("SUPER is only valid within a class",ERR_ENDLINE);
+			return val;
+		}
+		if(**pLine=='.')
+			(*pLine)++;										// skip the dot
+		else
+		{
+			g_Log.Error("Expected syntax: SUPER.labelname ",ERR_ENDLINE);
+			return val;
+		}
+		if(g_Symbols.pCurClass->m_pBaseClass==NULL)
+		{
+			g_Log.Error("SUPER ignored within a base class",ERR_WARNING);
+		}
+		else
+		{
+			pClass=g_Symbols.pCurClass->m_pBaseClass;
+			label=GrabLabel(pLine,"@:");					// isolate label name
+			if(!label) return val;							// error: end of line (or malloc error)
+			if(strchr(label,':'))							// class provided
+			{
+				g_Log.Error("Cannot specify :class with SUPER",ERR_ENDLINE);
+				return val;
+			}
+		}
+	}
+
 	pNode=g_Symbols.Aliases.find(label);					// check if matches a text alias
 	if(pNode)												// alias found
 	{
@@ -2408,7 +2469,7 @@ CValue CEngine::ResolveName(STR* pLine, int digits)
 		return val;
 	}
 
-	pLabel=g_Symbols.FindLabel(label,1);					// check labels
+	pLabel=g_Symbols.FindLabel(label,3,pClass);				// check labels
 	free(label);											// housekeeping
 	val.pLabel=pLabel;
 	if(!pLabel)											
@@ -3639,6 +3700,8 @@ CLabel* CEngine::CodeLabel(STR Name, CType* pType, CClass* pClass)
 		else pLabel->m_Flags|=LF_PROTECTED;					// protected by default
 		if(m_CmdFlags&CF_LOCAL1) pLabel->m_Flags|=LF_LOCAL;	// set scope flag
 		else if((m_CmdFlags&CF_LOCAL)&&(!(m_CmdFlags&CF_GLOBAL1))) pLabel->m_Flags|=LF_LOCAL;
+		if(!(m_CmdFlags&CF_MUTABLE1)&&(!(m_CmdFlags&CF_MUTABLE)||(m_CmdFlags&CF_CONST1))) pLabel->m_Flags|=LF_CONST;
+
 	}
 	else													// pass 2
 	{
@@ -3677,7 +3740,7 @@ CLabel* CEngine::DataLabel(STR Name, CType* pType, CClass* pClass)
 				if(g_Symbols.pCurProc==NULL)				// member variable
 				{
 					name0=GrabLabel(&name2);				// isolate name
-					pBaseLab=g_Symbols.pCurClass->FindLabel(name0);	// see if exists in base class
+					pBaseLab=g_Symbols.FindMember(name0,g_Symbols.pCurClass->m_Name,NULL,LF_PUBLIC|LF_PROTECTED|LF_PRIVATE);	// see if exists in base class
 					if(name0) free(name0);
 					if(pBaseLab&&(pBaseLab->m_Flags&LF_FINAL))
 						g_Log.Error("Label is FINAL in baseclass",ERR_WARNING);
@@ -3726,8 +3789,11 @@ CLabel* CEngine::DataLabel(STR Name, CType* pType, CClass* pClass)
 				pLabel=new CLabel(Name,g_Symbols.pCurSeg->m_pDataseg->m_PC,g_Symbols.pCurSeg->m_pDataseg,pType,pClass);	// create global label with current offset in segment
 			}
 			g_Symbols.Labels.insert(Name,(PTR)pLabel);		// register it
+
 			if(m_CmdFlags&CF_LOCAL1) pLabel->m_Flags|=LF_LOCAL;	// set scope flag
 			else if((m_CmdFlags&CF_LOCAL)&&(!(m_CmdFlags&CF_GLOBAL1))) pLabel->m_Flags|=LF_LOCAL;
+			if((m_CmdFlags&CF_CONST1)||((m_CmdFlags&CF_CONST)&&!(m_CmdFlags&CF_MUTABLE1)))
+				pLabel->m_Flags|=LF_CONST;					// set read-only flag
 		}
 		else												// pass 2
 		{
@@ -4986,10 +5052,9 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 
 // TODO: decide if non-virtual BL proc should be in v-table
 
-// TODO: allow access to base-class member when variable does not exist in derived class (use g_Symbols.FindMember).
 // TODO: for all labels, store type in m_pType (create a dummy type for code labels and immediates) 
 // TODO: check USES upon procedure call, issue warning if BL
-// TODO: enforce CONST, implement MUTABLE
+// TODO: implement MUTABLE
 // TODO: refine ENUM
 // TODO: rearrange label flags so user can have private flags in call type
 
@@ -5009,7 +5074,7 @@ v STATIC
 v NEW
 v DELETE
 
-  SUPER
+v SUPER
   FORWARD
 v VIRTUAL
 v FRIEND
@@ -5018,8 +5083,6 @@ Other commands
 v GLOBAL	label accessible from anywhere
 v LOCAL	label accessible from segment
 NAMESPACE ?
-CONST
-MUTABLE
 ENUM (first,step,end1,end2...) Label1,label%,labelz,label%b
 
 
