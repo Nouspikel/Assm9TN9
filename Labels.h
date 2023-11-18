@@ -55,7 +55,8 @@ public:
 class CType
 {
 public:
-	int Compat(CType* pType);
+	int Validate(int val);	// check if value is valid for this type
+	int Compat(CType* pType);	// check if type is compatible with another
 	STR m_Name;				// type name
 	int m_Size;				// size in bytes (0 = variable)
 	int m_Align;			// aligments (1,2,4...)
@@ -64,6 +65,9 @@ public:
 	int m_Allow;			// flags accepted for type matching (warning if mismatch)
 	int m_Dimensions;		// for arrays: number of dimensions
 	short m_Dim[4];			// for arrays: number of elements in each dimensions
+	int m_Min;				// minimum value (for enum)
+	int m_Max;				// maximum value
+	int m_Step;				// step value
 	CChain* m_pMembers;		// for structures and unions: list of member variables
 
 	CType();				// default constuctor

@@ -36,15 +36,15 @@ typedef int (CEngine::*PFCT)(STR,STR,STR*);
 CEngine::CEngine()
 {
 	STR Commands[]={"ALIAS","ALIGN","ALLOW","AORG","CALLDEF","CALLER","CEND","CLASS","CLONE","CONST","COPY","CSEG","CTE","DEF","DELETE","DEMAND","DEND","DSEG",
-		"ELIF","ELSE","ELSEIF","END","ENDC","ENDIF","ENDM","ENDP","ENDT","ENUM","EPILOG","EQU","EVEN","FINAL","FORBID","FRIEND","GLOBAL","IF","IMPLEMENTS",
+		"ELIF","ELSE","ELSEIF","END","ENDC","ENDIF","ENDM","ENDP","ENDT","ENUM","EPILOG","EQU","EVEN","FINAL","FLAGS","FORBID","FRIEND","GLOBAL","IF","IMPLEMENTS",
 		"INCLUDE","INTERFACE","LOCAL","MACRO","MOVE","MUTABLE","NEW","OPTIONS","PARAM","PEND","PRIVATE","PROC","PROCW","PROLOG","PROTECTED","PSEG","PUBLIC","PUTRETVAL",
-		"REF","REQU","RETVAL","RORG","SIZE","SREF","STATIC","STRUCT","TYPEDEF","UNION","USES","VAR"};
+		"REF","REQU","RETVAL","RORG","SIZE","SREF","STATIC","STRUCT","TYPEDEF","UNION","USES","VALID","VAR"};
 // TODO: commands REPEAT WHILE FOR
 
 	PFCT Values[]={Alias,Align,Allow,Aorg,CallDef,Macro,SegEnd,Class,Clone,VarCte,Include,Segment,VarCte,Def,DeleteObject,Demand,SegEnd,Segment,
-		EndBlock,EndBlock,EndBlock,EndBlock,EndClass,EndBlock,EndBlock,EndProc,EndType,Enum,Macro,Equate,Even,VarCte,Forbid,Friend,VarCte,Ifs,Implements,
+		EndBlock,EndBlock,EndBlock,EndBlock,EndClass,EndBlock,EndBlock,EndProc,EndType,Enum,Macro,Equate,Even,VarCte,Enum,Forbid,Friend,VarCte,Ifs,Implements,
 		Include,Class,VarCte,Macro,Move,VarCte,NewObject,0,Params,SegEnd,VarCte,Proc,Proc,Macro,VarCte,Segment,VarCte,PutRetval,
-		Ref,Equate,Retval,Rorg,Size,Ref,VarCte,Struct,Typdef,Struct,Uses,VarCte}; 
+		Ref,Equate,Retval,Rorg,Size,Ref,VarCte,Struct,Typdef,Struct,Uses,Valid,VarCte}; 
 
 	m_pTypedef=NULL;												// init member variables
 	m_pMacrobody=NULL;
@@ -59,7 +59,7 @@ CEngine::CEngine()
 	m_InMacro=0;
 	m_CmdFlags=0;
 	
-	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,66);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
+	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,67);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
 
 	STR Macnames[]={"GETRETVAL","IMMEDATA","PASSPARAMS","PUTRETVAL"};
 	CMacro* Macptrs[]={&m_GetRetval,&m_ImmedData,&m_PassParams,&m_PutRetval};
@@ -69,7 +69,12 @@ CEngine::CEngine()
 	m_PutRetval.Declare("PUTRETVAL",NULL);
 	m_ImmedData.Declare("IMMEDATA",NULL);
 	m_NewDel.Declare("MOVE",NULL);
-	g_Symbols.Macros.create_balanced((STR*)&Macnames,(PTR*)&Macptrs,0,3);		// add it to macro tree
+	g_Symbols.Macros.create_balanced((STR*)&Macnames,(PTR*)&Macptrs,0,3);	// add it to macro tree
+
+	m_pTypeEquate=new CType("EQUATE",2,2);									// create default type objects
+	g_Symbols.Types.insert(m_pTypeEquate->m_Name,(PTR)m_pTypeEquate);		// insert it into tree
+	m_pTypeCodelabel=new CType("CODELABEL",2,2,TF_CODE,TF_TEXT,TF_NUM);	
+	g_Symbols.Types.insert(m_pTypeCodelabel->m_Name,(PTR)m_pTypeCodelabel);			
 }
 
 //--------------------------------------------------------
@@ -573,7 +578,7 @@ int CEngine::Typdef(STR label, STR cmd, STR* pLine)
 		return 1;
 	}
 	
-	pNode=g_Symbols.Types.find(label);								// see if it already exists
+	pNode=g_Symbols.Types.find(label);						// see if it already exists
 	if(!pNode)												// no: create it
 	{
 		pType=new CType(label);								// create type object
@@ -741,7 +746,51 @@ int CEngine::Allow(STR label, STR cmd, STR* pLine)
 }
 
 //--------------------------------------------------------
-// End of a typedef			ENDTYP
+// Typdef valid values		VALID
+//--------------------------------------------------------
+int CEngine::Valid(STR label, STR cmd, STR* pLine)
+{
+	CValue val;
+
+	if(!m_pTypedef)											// are we within a typedef ?
+		g_Log.Error("VALID is only valid within a TYPEDEF",ERR_ENDLINE);
+
+	m_pTypedef->m_Min=0;									// set default values
+	m_pTypedef->m_Max=0xFFFF;
+	m_pTypedef->m_Step=1;							
+
+	val=EvalExpression(pLine,4,1);							// grab numeric value
+	if(val.Flags&VF_RELOC)
+		g_Log.Error("Relocatable value not allowed with VALID",ERR_ENDLINE);
+	else if(val.Flags&VF_REF)
+		g_Log.Error("REF or SREF values not allowed with VALID",ERR_ENDLINE);
+	m_pTypedef->m_Min=val.Value;							// assign new start value
+
+	if(**pLine!=',') return 0;								// no more
+	(*pLine)++;												// skip the , comma
+
+	val=EvalExpression(pLine,4,1);							// grab numeric value
+	if(val.Flags&VF_RELOC)
+		g_Log.Error("Relocatable value not allowed with VALID",ERR_ENDLINE);
+	else if(val.Flags&VF_REF)
+		g_Log.Error("REF or SREF values not allowed with VALID",ERR_ENDLINE);
+	m_pTypedef->m_Max=val.Value;							// assign new end value
+
+	if(**pLine!=',') return 0;								// no more
+	(*pLine)++;												// skip the , comma
+
+	val=EvalExpression(pLine,4,1);							// grab numeric value
+	if(val.Flags&VF_RELOC)
+		g_Log.Error("Relocatable value not allowed with VALID",ERR_ENDLINE);
+	else if(val.Flags&VF_REF)
+		g_Log.Error("REF or SREF values not allowed with VALID",ERR_ENDLINE);
+	m_pTypedef->m_Step=val.Value;							// assign new step value
+
+	return 0;	
+}
+
+//--------------------------------------------------------
+// End of a typedef			ENDT
 //--------------------------------------------------------
 int CEngine::EndType(STR label, STR cmd, STR* pLine)
 {
@@ -760,7 +809,7 @@ int CEngine::EndType(STR label, STR cmd, STR* pLine)
 		m_pCalltype=NULL;
 	}
 	else
-		g_Log.Error("Unexpected ENDT",ERR_WARNING);			// warning: ENDTYP without matching TYPEDEF/STRUCT/UNION/CALLDEF
+		g_Log.Error("Unexpected ENDT",ERR_WARNING);			// warning: ENDT without matching TYPEDEF/STRUCT/UNION/CALLDEF
 
 	return 0;	
 }
@@ -927,7 +976,7 @@ int CEngine::EndBlock(STR label, STR cmd, STR* pLine)
 		m_pTypedef=NULL;										// end typedef
 		m_pLabel=NULL;											// end structure or union
 		m_TypeType=0;											// forget flag
-		g_Log.Error("ENDTYP assumed",ERR_WARNING);	
+		g_Log.Error("ENDT assumed",ERR_WARNING);	
 	}
 	if(strcmp(cmd,"END")==0)									// end program
 	{	
@@ -1831,6 +1880,7 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 			while(**pLine&&(**pLine!=' ')&&(**pLine!='\t')&&(**pLine!='\n'))	// use up all initialization
 			{
 				size=InitData(pType,pType->m_Size,pLine,0,isptr);	// init one of this type (inarray=0)
+				if(size==0) break;
 				if(pLabel->m_Size==0) pLabel->m_Size=size;	// init size to that of first value
 				if((g_Symbols.Pass==1)&&(pLabel->m_Flags&LF_STACKVAR))	// stacked variable
 					pLabel->m_Value-=size;					// reserve its size on the stack
@@ -2106,6 +2156,11 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 					g_Output.EncodeWord(val.Value&0xFFFF,indata,val.Flags&VF_SEGMASK);	// encode word
 				i-=2;										// decount 2 bytes
 				count+=2;
+			}
+			if(g_Symbols.Pass>1)
+			{
+				if(!pType->Validate(val.Value))
+					g_Log.Error("Data initialization: value out of range",ERR_WARNING);
 			}
 			break;
 		}
@@ -3016,6 +3071,7 @@ int CEngine::Equate(STR label, STR cmd, STR* pLine)
 	if(pLab==NULL)											// label not found (on pass 1)
 	{
 		pLab=new CLabel(label,val.Value);					// create a new label with specified value
+		pLab->m_pType=m_pTypeEquate;
 		g_Symbols.Labels.insert(label,(PTR)pLab);			// register it
 	}
 	
@@ -3032,14 +3088,16 @@ int CEngine::Equate(STR label, STR cmd, STR* pLine)
 }
 
 //--------------------------------------------------------
-// Enumeration declaration	ENUM
+// Enumeration declaration	ENUM  FLAGS
+// Syntax: typename ENUM (start,step,end1,end2,...) label1,label2,...
 //--------------------------------------------------------
 int CEngine::Enum(STR label, STR cmd, STR* pLine)
 {
-	int start=0,step=1,stop[100];							// parameters for incrementation
+	int start,step=1,stop[100];								// parameters for incrementation
 	int v;													// current enum value
 	int n;													// number of labels created so far
 	int i;
+	int isflags;
 	STR name=NULL;
 	STR name2=NULL;
 	CValue val;
@@ -3048,8 +3106,20 @@ int CEngine::Enum(STR label, STR cmd, STR* pLine)
 	char* pBuf;
 	char Buf[100];
 	int wildcard;
+	CType* pType;
 
 	if(g_Symbols.Pass>1) return 0;							// first pass only
+
+	if(strcmp(cmd,"ENUM")==0)
+	{
+		start=0;											// init start value
+		isflags=0;											// remember command
+	}
+	else 
+	{
+		start=1;
+		isflags=1;
+	}
 
 	for(i=1;i<100;i++) stop[i]=0;							// init stop values
 
@@ -3072,7 +3142,7 @@ int CEngine::Enum(STR label, STR cmd, STR* pLine)
 			}
 		}
 		if(**pLine==')') (*pLine)++;						// skip final )
-		SkipSeps(pLine," \t\n");								// and any spaces	
+		SkipSeps(pLine," \t\n");							// and any spaces	
 	}
 
 	for(i=0,wildcard=0,n=1,v=start;i<100;)					// parse label list
@@ -3081,22 +3151,20 @@ int CEngine::Enum(STR label, STR cmd, STR* pLine)
 		{
 			if(n>1)											// except for first label
 			{
-				FindSeps(pLine,",");						// find next ,
 				if(**pLine!=',') break;						// no more labels: done
 				(*pLine)++;									// skip the ,
-				SkipSeps(pLine," \t\n");						// and any space
 			}
 			if(name) free(name);
 			name=GrabLabel(pLine,"#%");						// get new label, accept # and %
 			if(name==NULL) break;							// no more: done
 		}
-		else if((step>0)&&(v>stop[i]))						// wildcard end value reached
+		else if((step>0)&&(v>=stop[i]))						// wildcard end value reached
 		{
 			i++;											// next end value
 			wildcard=0;										// reset flag
 			continue;										// next label
 		}
-		else if((step<0)&&(v<stop[i]))						// wildcard end value reached counting down
+		else if((step<0)&&((v<=stop[i])||(isflags&&(v==0))))		// wildcard end value reached counting down (or zero reached when shifting right)
 		{
 			i++;
 			wildcard=0;
@@ -3132,14 +3200,37 @@ int CEngine::Enum(STR label, STR cmd, STR* pLine)
 			name2=_strdup(Buf);								// temporary copy
 		}
 
-		pLabel=new CLabel(name2,v);							// create label object
+		pLabel=new CLabel(name2,v,NULL,m_pTypeEquate,NULL);	// create label object
 		g_Symbols.Labels.insert(name2,(PTR)pLabel);			// register it
-		v+=step;											// next enum value
+		if(!isflags)										// command = enum
+		{
+			v+=step;										// next enum value
+		}
+		else												// command = flags
+		{
+			if(step>0)
+				v=v<<step;									// shift left
+			else
+				v=v>>-step;									// shift right
+		}
 		n++;												// next label
-	}	
+	} // for	
 
 	if(name) free(name);									// housekeeping
 	if(name2) free(name2);
+
+	if(label&&label[0])										// make it a data type (name = label)
+	{
+		pType=new CType(label,2,2,TF_NUM);					// create new type object
+		if(isflags)
+			pType->m_Step=-0xFFFF;							// accept all bits (negative step indicates a flag type)
+		else pType->m_Step=abs(step);						// positive step indicates an integer
+
+		pType->m_Min=start;									// save limit values
+		pType->m_Max=v;										// if max<min CType::Validate will use negative step
+
+		g_Symbols.Types.insert(pType->m_Name,(PTR)pType);	// insert it into tree
+	}
 
 	return 0;
 }
@@ -3689,6 +3780,7 @@ CLabel* CEngine::CodeLabel(STR Name, CType* pType, CClass* pClass)
 		if(pLabel)											// label aready exists
 			g_Log.Error("Label declared twice",ERR_BENIGN);
 
+		if(pType==NULL) pType=m_pTypeCodelabel;
 		pLabel=new CLabel(Name,g_Symbols.pCurSeg->m_PC,g_Symbols.pCurSeg,pType,pClass);	// create a new label with PC value
 		g_Symbols.Labels.insert(Name,(PTR)pLabel);			// register it
 		if(m_CmdFlags&CF_PUBLIC1) pLabel->m_Flags|=LF_PUBLIC;	// set object-oriented flags (if any)
@@ -5051,11 +5143,9 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 // PROBLEM: how to init objects that are members of other objects ?
 
 // TODO: decide if non-virtual BL proc should be in v-table
+// TODO: decide whether no data segment specified means $DATA
 
-// TODO: for all labels, store type in m_pType (create a dummy type for code labels and immediates) 
 // TODO: check USES upon procedure call, issue warning if BL
-// TODO: implement MUTABLE
-// TODO: refine ENUM
 // TODO: rearrange label flags so user can have private flags in call type
 
 // TODO: define OOSTAK in segment commands ?
@@ -5083,7 +5173,6 @@ Other commands
 v GLOBAL	label accessible from anywhere
 v LOCAL	label accessible from segment
 NAMESPACE ?
-ENUM (first,step,end1,end2...) Label1,label%,labelz,label%b
 
 
  Calltype flags: NEAR/FAR, GLOBAL/MEMBER/STATIC, VIRTUAL/FINAL, ADDRESS/REG/REGINC/INDEXED/OFFSET/INDIRECT/OBJECT/PTR, # of arguments?

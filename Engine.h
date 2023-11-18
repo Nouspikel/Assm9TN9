@@ -69,6 +69,7 @@ public:
 	int Struct(STR label, STR cmd, STR* pLine);
 	int Typdef(STR label, STR cmd, STR* pLine);
 	int Uses(STR label, STR keyword, STR* pLine);
+	int Valid(STR label, STR cmd, STR* pLine);
 	int VarCte(STR label, STR cmd, STR* pLine);
 
 //	CLabel* FindLabel(STR Name, STR Context);				// find a label within a scope
@@ -90,6 +91,8 @@ protected:
 	CMacro m_PutRetval;										// special macro to set return value (in epilog)
 	CMacro m_ImmedData;										// special macro for immediate parameters
 	CMacro m_NewDel;										// special macro for new and delete commands (on objects)
+	CType* m_pTypeEquate;									// frequently used type
+	CType* m_pTypeCodelabel;
 private:
 	CChain* m_pCallerChain;									// chain of calling macro names, stored as labels
 };

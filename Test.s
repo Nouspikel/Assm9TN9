@@ -1,119 +1,44 @@
-
-* Define call type
-* ----------------
-LF_BL EQU 1
-
-CT_BL CALLDEF LF_BL
+HIMEM	TYPEDEF
+	SIZE	2
+	ALIGN	2
+	VALID	>A000,>FFDF,2		valid: even values between >A000 and >FFE0
 	ENDT
 
-	CSEG	"TEST","$DATA"
-	LOCAL:
-	B	@START
+FLAG	TYPEDEF
+	SIZE	2
+	ALIGN	2
+	VALID	>0001,>8000,->8421	valid: flag values >8421 only
+	ENDT
 
-* Base class
-* ----------
-CL1	CLASS
-	VAR:
-M1 CONST PUBLIC DATA 0
-M2 PROTECTED DATA 0
-M3 PRIVATE DATA 0
-MB1 FINAL PUBLIC DATA 0
-MB2 PROTECTED DATA 0
-MB3 PRIVATE DATA 0
+A1	HIMEM	>B120		valid
+A2	HIMEM	123			too small
+A3	HIMEM	>FFF2		too big
+A4	HIMEM	>B001		not even
 
-	FRIEND PROC5
+B1	FLAG	>400		valid
+B2	FLAG	0			too small
+B3	FLAG	>C000		too big
+B4	FLAG	>0500		illegal bit
 
-PROC1	PROC CT_BL PUBLIC
-	B	*R11
-C1	DATA	1
-C2	DATA	2
-	PARAM C1
-	ENDP
 
-PROC2	PROC CT_BL PROTECTED
-	B	*11
-C3	DATA	3
-C4	DATA	4
-	PARAM C3
-	ENDP
+TYPEX	ENUM	CTE0,CTE1,CTE2,CTE3		enum 0 through 3
+X	DATA	CTE0,CTE1,CTE2,CTE3			output them
+    TYPEX   CTE0,CTE3,4					value 4 is out of range
 
-PROC3	PROC CT_BL PRIVATE 
-C5	DATA	5
-C6	DATA	6
-	PARAM C5
-	B	*R11
-	ENDP
+TYPEY	FLAGS	FL1,FL2,FL4,FL8			flags >0001 through >0008
+Y	DATA	FL1,FL2,FL4,FL8				output them
+	TYPEY	FL1,FL8,>0010				flag >0010 is out of range
 
-	ENDC
+	FLAGS (0x80,-1) FLG80,FLG40,FLG20,FLG10	flags >0080 through >0010	
+	DATA	FLG80,FLG40,FLG20,FLG10		output them
 
-* Derived class
-* -------------
-CL2	CLASS	EXTENDS CL1
-MB1	DATA 2
-MB2	DATA 2
-MB3	DATA 2
+	ENUM	(1) CTE1B,CTE2B				enum 1,2
+	DATA	CTE1B,CTE2B
 
-PROC4	PROC
-	CLR @M1(9)			allowed 1 but const
-	CLR @M2(9)			allowed 2
-	CLR @M3(9)			not allowed 1
-	CLR @MB1(9)			member allowed 1
-	CLR @MB2(9)			member allowed 2
-	CLR @MB3(9)			member allowed 3
-	CLR @SUPER.MB1(9)	super allowed
-	CLR @SUPER.MB2(9)	super allowed
-	CLR @SUPER.MB3(9)	super not allowed
-	B *R11
-	ENDP
+	ENUM	(10,5) CTE10,CTE15,CTE20	enum 10,15,20
+	DATA	CTE10,CTE15,CTE20
 
-	ENDC
+	ENUM	(1,2,3,14) LAB1,LAB#N#,LAB5,LAB%	enum 1,3,5,7,9,11,13
+	DATA	LAB1,LAB2N2,LAB5,LAB7,LAB9,LAB11,LAB13
 
-* Data space
-* ----------
-	VAR:
-OB1  CL1
-OB2 GLOBAL CL2
-V1	LOCAL  DATA 1
-V2	GLOBAL DATA 2	
-
-* Access member variables
-* -----------------------
-
-START	MOV	11,10
-	CLR	@OB1+M1:CL1		allowed 3 but const
-	CLR	@OB1+M2:CL1		not allowed 2
-L1	CLR	@OB1+M3:CL1		not allowed 3
-	MUTABLE:
-L2	CLR	@OB1+M1:CL2		allowed 4 but const
-	CLR	@OB1+M2:CL2		not allowed 4
-	CLR	@OB1+M3:CL2		not allowed 5
-
-	CLR @L1				constant
-	CLR @L2				mutable
-
-	B	*10
-
-PROC5	PROC
-	CLR	@OB1+M1:CL1		friend allowed 1 but const
-	CLR	@OB1+M2:CL1		friend allowed 2
-	CLR	@OB1+M3:CL1		friend allowed 3
-	B	*11
-
-PV1	DATA 1
-PV2	LOCAL DATA 2
-PV3 GLOBAL DATA 3
-	ENDP
-	
-
-		CEND
-
-	CLR	@V1				local in another segment 
-	CLR	@V2				global in another segment 
-	CLR	@OB1+M1:CL1		local member in another segment 
-	CLR	@OB2+M1:CL2		global member in another segment 
-	CLR	@PV1			proc var in another segment
-	CLR	@PV2			local proc var in another segment 
-	CLR	@PV3			global proc var in another segment
-
-		END
-
+	END

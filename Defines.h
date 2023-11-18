@@ -9,6 +9,7 @@
 #define TF_TEXT 1
 #define TF_NUM 2
 #define TF_SIGNED 4
+#define TF_CODE 8
 
 // Label flags
 #define LF_DEF 0x00010000

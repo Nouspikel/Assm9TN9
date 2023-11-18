@@ -147,6 +147,9 @@ CType::CType()
 	m_Demand=m_Forbid=m_Allow=0;
 	m_pMembers=NULL;
 	m_Dimensions=0;
+	m_Min=0;
+	m_Max=0;
+	m_Step=0;
 }
 
 //--------------------------------------------------------
@@ -160,6 +163,9 @@ CType::CType(STR name)
 	m_Demand=m_Forbid=m_Allow=0;
 	m_pMembers=NULL;
 	m_Dimensions=0;
+	m_Min=0;
+	m_Max=0;
+	m_Step=0;
 }
 
 //--------------------------------------------------------
@@ -175,6 +181,9 @@ CType::CType(STR name, int size, int align, int demand, int forbid, int allow)
 	m_Allow=allow;
 	m_pMembers=NULL;										// except members (basic type)
 	m_Dimensions=0;											// and array info
+	m_Min=0;
+	m_Max=0;
+	m_Step=0;
 }
 
 //--------------------------------------------------------
@@ -207,6 +216,10 @@ CType* CType::Create(CType* pSource)
 	m_Dim[1]=pSource->m_Dim[1];
 	m_Dim[2]=pSource->m_Dim[2];
 	m_Dim[3]=pSource->m_Dim[3];
+	m_Min=pSource->m_Min;
+	m_Max=pSource->m_Max;
+	m_Step=pSource->m_Step;
+	
 	return this;
 }
 
@@ -507,4 +520,37 @@ int CLabel::Compat(CLabel* pLab)
 	return flags;
 }
 
+//--------------------------------------------------------
+// Check if value is in range
+//--------------------------------------------------------
+int CType::Validate(int val)
+{
+	if(m_Step==0) return 1;										// not checkable (limits not set)
 
+	if(m_Step>0)												// check integer
+	{
+		if(m_Min<m_Max)
+		{
+			if((val<m_Min)||(val>=m_Max)) return 0;				// out of range
+			if((val-m_Min)%m_Step!=0) return 0;					// not on a step
+		}
+		else
+		{
+			if((val<m_Max)||(val>=m_Min)) return 0;				// out of range
+			if((m_Min-val)%m_Step!=0) return 0;					// not on a step
+		}
+	}
+	else														// check flags
+	{
+		if(m_Min<m_Max)
+		{
+			if((val<m_Min)||(val>=m_Max)) return 0;				// out of range
+		}
+		else
+		{
+			if((val<m_Max)||(val>=m_Min)) return 0;				// out of range
+		}
+		if(val&~(-m_Step))	return 0;							// illegal bit set
+	}
+	return 1;													// ok
+}

@@ -584,7 +584,7 @@ void CScript::CheckTags(ifstream* pFile1, ifstream* pFile2, STR tocheck, STR ski
 				if(comp2) nbytes2+=10; else nbytes2+=14;
 				if((strcmp(label1,label2)==0)&&(val1==val2)&&(seg1==seg2)) continue;
                 if(!strchr(tocheck,tag1)) continue;
-                sprintf(msg,"Tag %c %04X %s %04X\n    %c %04X %s %04X\nLine %d, byte %d | line %d, byte %d\n",tag1,val1,label1,seg1,val2,label2,seg2,line1,where1,line2,where2);
+                sprintf(msg,"Tag %c %04X %s %04X\n    %c %04X %s %04X\nLine %d, byte %d | line %d, byte %d\n",tag1,val1,label1,seg1,tag2,val2,label2,seg2,line1,where1,line2,where2);
                 g_Log.Comment(msg);                
 			case 'B':											// load data      
             case 'C':											// load PSEG data
