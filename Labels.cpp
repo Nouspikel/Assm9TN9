@@ -127,6 +127,7 @@ CProc::CProc(STR name, int mode, CSegment* pSegment)
 	m_Flags=mode|LF_PROC;
 	m_Value=pSegment->m_PC;
 	m_Uses=0xFFFF;											// all registers are usable by default
+	m_NestedUse=0;											// no BL by default
 	m_pParams=NULL;
 	m_pRetval=NULL;
 	m_pSegment=pSegment;

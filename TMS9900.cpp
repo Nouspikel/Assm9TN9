@@ -168,7 +168,7 @@ int CTMS9900::Assemble(int value,STR* pLine)
 			break;
 		case 12:											// CRU bits (SBO SBZ TB)
 			if(g_Symbols.pCurProc&&(g_Symbols.pCurProc->m_Uses&0x1000)==0)
-				g_Log.Error("R12 not declared for use in this proc",ERR_WARNING);
+				g_Log.Error("R12 not declared for use in this PROC",ERR_COMMENT);
 			val=EvalExpression(pLine,1);					// get bit number
 			g_Output.EncodeWord(op|(val.Value&0x00FF));		// encode it
 			break;
@@ -185,14 +185,14 @@ int CTMS9900::Assemble(int value,STR* pLine)
 		case 3:												// global,register (COC CZC XOR)
 			val=GetGlobal(pLine);							// get source address
 			SkipSeps(pLine,",");
-			if((op==0x2800)||(op==0x3800))					// MPY and XOR
+			if((op==0x2800)||(op==0x3800)||(op==0x3C00))	// DIV, MPY and XOR
 				reg=GetRegister(pLine,1);					// get destination register
 			else
 				reg=GetRegister(pLine,0);					// register is read only
 			if(g_Symbols.pCurProc&&(op==0x3800)&&((g_Symbols.pCurProc->m_Uses&(0x0001<<(reg+1)))==0))	// MPY only
-				g_Log.Error("Adjacent register not declared for writing in this proc",ERR_MISCODE);
+				g_Log.Error("Adjacent register not declared for use in this PROC",ERR_WARNING);
 			if(g_Symbols.pCurProc&&(op==0x3C00)&&((g_Symbols.pCurProc->m_Uses&(0x0001<<(reg+1)))==0))	// DIV only
-				g_Log.Error("Adjacent register not declared for use in this proc",ERR_WARNING);
+				g_Log.Error("Adjacent register not declared for use in this PROC",ERR_WARNING);
 			g_Output.EncodeWord(op|((reg&0x0F)<<6)|((val.Flags>>8)&0x003F));	// encode opcode + registers + mode + reg
 			if((val.Flags&VF_MODEMASK)==VF_SYMBOLIC)		// symbolic address
 			{
@@ -204,7 +204,7 @@ int CTMS9900::Assemble(int value,STR* pLine)
 			break;
 		case 4:												// global,bits (STCR LDCR)
 			if(g_Symbols.pCurProc&&(g_Symbols.pCurProc->m_Uses&0x1000)==0)
-				g_Log.Error("R12 not declared for use in this proc",ERR_WARNING);
+				g_Log.Error("R12 not declared for use in this PROC",ERR_COMMENT);
 			val=GetGlobal(pLine);							// get address
 			SkipSeps(pLine,",");
 			val2=EvalExpression(pLine,4);					// get count
@@ -230,8 +230,6 @@ int CTMS9900::Assemble(int value,STR* pLine)
 			g_Output.EncodeWord(op|((val.Value<<4)&0x00F0)|(reg&0x000F));	// encode opcode + count + register
 			break;
 		case 13:											// 1 address operand (B BL BLWP) 
-			if(g_Symbols.pCurProc&&(op==0x0680)&&((g_Symbols.pCurProc->m_Uses&0x0800)==0))	// for BL only
-				g_Log.Error("R11 not declared for use in this proc",ERR_WARNING);
 			val=GetGlobal(pLine);
 			SkipSeps(pLine,",");
 			g_Output.EncodeWord(op|((val.Flags>>8)&0x003F));	// encode opcode + registers + mode + reg
@@ -241,6 +239,20 @@ int CTMS9900::Assemble(int value,STR* pLine)
 				if((g_Symbols.pCurSeg->m_Number!=seg)&&(seg!=SN_AORG)&&(seg!=SN_NONE)&&(seg!=SN_PSEG)&&(seg!=SN_BLANK))	// check destination segment
 					g_Log.Error("Branching directly to a different segment may not work",ERR_WARNING);
 				g_Output.EncodeWord(val.Value,0,seg);		// encode source address
+			}
+			if(op==0x0680)									// for BL only
+			{
+				if(g_Symbols.pCurProc&&((g_Symbols.pCurProc->m_Uses&0x0800)==0))	
+					g_Log.Error("R11 not declared for use in this PROC",ERR_WARNING);
+				if(val.pLabel)								// destination passed as a label
+				{
+					if((val.pLabel->m_Flags&LF_PROC)&&g_Symbols.pCurProc)	// check register use
+					{
+						g_Symbols.pCurProc->m_NestedUse|=((CProc*)val.pLabel)->m_NestedUse;	// cumul nested registers
+						if(g_Symbols.pCurProc->m_Uses&((CProc*)val.pLabel)->m_NestedUse)
+							g_Log.Error("BL call may overwrite registers used by current PROC",ERR_WARNING);
+					}
+				}
 			}
 			break;
 		case 6:												// 1 global operand
@@ -259,7 +271,7 @@ int CTMS9900::Assemble(int value,STR* pLine)
 			break;
 		case 7:												// no operand
 			if(g_Symbols.pCurProc&&(op==0x0380)&&(g_Symbols.pCurProc->m_Uses&0xE000)!=0xE000)	// for RTWP only
-				g_Log.Error("R13-R15 not declared for use in this proc",ERR_WARNING);
+				g_Log.Error("R13-R15 not declared for use in this PROC",ERR_WARNING);
 			g_Output.EncodeWord(op);						// encode opcode
 			break;
 		case 8:												// register,immediate
@@ -311,9 +323,9 @@ int CTMS9900::GetRegister(STR* pLine, int writing)
 	if(g_Symbols.pCurProc&&(g_Symbols.pCurProc->m_Uses&(0x0001<<val.Value))==0)
 	{
 		if(writing)
-			g_Log.Error("Writing to register not declared for use in this proc",ERR_MISCODE);
+			g_Log.Error("Writing to register not declared for use in this PROC",ERR_WARNING);
 		else
-			g_Log.Error("Register not declared for use in this proc",ERR_WARNING);
+			g_Log.Error("Register not declared for use in this PROC",ERR_COMMENT);
 	}
 
 	return val.Value;
@@ -336,9 +348,9 @@ CValue CTMS9900::GetGlobal(STR* pLine, int writing)
 		{
 			val.Flags=VF_INCREMENTED;						// flag for autoincrement
 			(*pLine)++;										// skip the +
-			if(g_Symbols.pCurProc&&(g_Symbols.pCurProc->m_Uses&(0x0001<<val.Value))==0)
+			if(g_Symbols.pCurProc&&(g_Symbols.pCurProc->m_Uses&(0x0001<<reg))==0)
 			{
-				g_Log.Error("Incrementing register not declared for use in this proc",ERR_MISCODE);
+				g_Log.Error("Incrementing register not declared for use in this PROC",ERR_WARNING);
 			}
 		}
 		val.Flags|=(reg<<8);								// add register number

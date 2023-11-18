@@ -106,6 +106,7 @@ class CProc : public CLabel
 public:
 	CProc(STR name, int type, CSegment* pSegment);
 	int	m_Uses;				// writable registers
+	int	m_NestedUse;		// include registers used be nested calls
 	CChain* m_pParams;		// parameter list
 	CLabel* m_pRetval;		// return value
 	CValue m_Wregs;			// workspace (for BLWP procs)

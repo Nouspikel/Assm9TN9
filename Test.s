@@ -1,44 +1,79 @@
-HIMEM	TYPEDEF
-	SIZE	2
-	ALIGN	2
-	VALID	>A000,>FFDF,2		valid: even values between >A000 and >FFE0
-	ENDT
+* Test USES: registers used by a PROC
 
-FLAG	TYPEDEF
-	SIZE	2
-	ALIGN	2
-	VALID	>0001,>8000,->8421	valid: flag values >8421 only
-	ENDT
+P5	PROC
+	USES R1,R14,R15,R0
+	MOV	R1,R1		ok
+	MOV	R1,R2		R2 modified #1
+	MOV	R3,R14		R3 not modified $1
+	MOV	R1,*R2		R2 not modified	$2
+	MOV	R1,*R2+		R2 incremented #2
+	MOV *R2+,R1		R2 incremented #3
+	MOV	R1,@>1234(R2) R2 not modified $3
+	CB	R1,R2		R2 not modified $4
+	CLR	R1			ok
+	CLR R2			R2 modified #4
+	X	R1			ok
+	X	R2			R2 not modified $5
+	LI	R1,>1234	ok
+	LI	R2,>1234	R2 modified #5
+	CI	R2,>1234	R2 not modified $6
+	STST R1			ok
+	STST R2			R2 modified #6
+	SRL R1,5		ok
+	SRL R2,5		R2 modified #7
+	COC	R1,R2		R2 not modified $7
+	XOR	R1,R2		R2 modified #8
+	SBO	1			R12 not modified $8
+	LDCR R1,1		R12 not modified $9
+	B	@P6			ok
+	BL	@P6			R11 not declared #9
+	BLWP @P6		ok
+	RTWP			R13 not declared #10
+	MPY R14,R1		R1 ok, R2 modified #11
+	MPY R14,R13		R13 modified, R14 ok #12
+	MPY	R14,R4		R4+R5 modified #13
+	MPY	R14,R15		writing one word after R15 #14
+	DIV R14,R1		R2 modified (remainder) #15
+	DIV R14,R13		R13 modified #16
+	DIV R14,R14		ok
+	DIV R14,R15		writing one word after R15 (remainder) #17
+	ENDP
 
-A1	HIMEM	>B120		valid
-A2	HIMEM	123			too small
-A3	HIMEM	>FFF2		too big
-A4	HIMEM	>B001		not even
+P6	PROC
+	USES =>4002		this is R14 and R1
+	ABS R0			R0 not declared #18
+	ABS R1			ok
+	ABS R2			R2 not declared #19
+	ABS R13			R13 not declared #20
+	ABS	R14			ok
+	ABS R15			R15 not declared #21
+	ENDP
 
-B1	FLAG	>400		valid
-B2	FLAG	0			too small
-B3	FLAG	>C000		too big
-B4	FLAG	>0500		illegal bit
+P2	PROC
+	USES R11,R10,R0
+	MOV	11,10
+	BL	@P3			reusing R0 #22
+	SETO 0
+	B	*10
+	ENDP
 
+P3	PROC
+	USES R0
+	CLR	R0
+	BLWP @P4
+	B	*11			R11 not declared $10
+	ENDP
 
-TYPEX	ENUM	CTE0,CTE1,CTE2,CTE3		enum 0 through 3
-X	DATA	CTE0,CTE1,CTE2,CTE3			output them
-    TYPEX   CTE0,CTE3,4					value 4 is out of range
-
-TYPEY	FLAGS	FL1,FL2,FL4,FL8			flags >0001 through >0008
-Y	DATA	FL1,FL2,FL4,FL8				output them
-	TYPEY	FL1,FL8,>0010				flag >0010 is out of range
-
-	FLAGS (0x80,-1) FLG80,FLG40,FLG20,FLG10	flags >0080 through >0010	
-	DATA	FLG80,FLG40,FLG20,FLG10		output them
-
-	ENUM	(1) CTE1B,CTE2B				enum 1,2
-	DATA	CTE1B,CTE2B
-
-	ENUM	(10,5) CTE10,CTE15,CTE20	enum 10,15,20
-	DATA	CTE10,CTE15,CTE20
-
-	ENUM	(1,2,3,14) LAB1,LAB#N#,LAB5,LAB%	enum 1,3,5,7,9,11,13
-	DATA	LAB1,LAB2N2,LAB5,LAB7,LAB9,LAB11,LAB13
+P1	PROC
+	USES R9			
+	MOV	11,9		R11 not declared $11
+	BL	@P2			R11 modified #23
+	B	*9
+	ENDP
+	
+P4	PROCW >83E0
+	USES 13,14
+	RTWP			R15 modified #24
+	ENDP
 
 	END

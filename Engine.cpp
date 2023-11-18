@@ -1508,7 +1508,9 @@ int CEngine::Uses(STR label, STR keyword, STR* pLine)
 		if(**pLine!=',') break;								// no more
 		SkipSeps(pLine,", \t\n");							// skip comma and whitespace		
 	}
+
 	g_Symbols.pCurProc->m_Uses=regs;						// save result
+	g_Symbols.pCurProc->m_NestedUse|=regs;					// include registers used by nested BL calls
 
 	return 0;											
 }
@@ -3648,7 +3650,7 @@ int CEngine::ParseCall(STR* pLine, STR macroname)
 	{
 		if(pProc->m_pRetval==NULL)
 		{
-			g_Log.Error("No RETVAL defined for this proc",ERR_ENDLINE);
+			g_Log.Error("No RETVAL defined for this PROC",ERR_ENDLINE);
 			break;
 		}
 		
@@ -5145,8 +5147,8 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 // TODO: decide if non-virtual BL proc should be in v-table
 // TODO: decide whether no data segment specified means $DATA
 
-// TODO: check USES upon procedure call, issue warning if BL
 // TODO: rearrange label flags so user can have private flags in call type
+// TODO: finer distribution of error codes
 
 // TODO: define OOSTAK in segment commands ?
 // TODO: inner classes ?
