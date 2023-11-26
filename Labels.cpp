@@ -330,6 +330,7 @@ CChain::CChain()
 	m_pNext=NULL;
 	m_pLabel=NULL;
 	m_Name=NULL;
+	m_pChain=NULL;
 }
 
 //--------------------------------------------------------
@@ -340,6 +341,7 @@ CChain::CChain(CLabel* pLab, CChain* pNxt)
 	m_pNext=pNxt;
 	m_pLabel=pLab;
 	m_Name=NULL;
+	m_pChain=NULL;
 }
 
 //--------------------------------------------------------
@@ -350,11 +352,12 @@ CChain::CChain(char* name, CChain* pNxt)
 	m_pNext=pNxt;
 	m_Name=name;
 	m_pLabel=NULL;
+	m_pChain=NULL;
 }
 
 
 //--------------------------------------------------------
-// Copy an existing chain
+// Copy an existing chain (of labels or strings)
 //--------------------------------------------------------
 CChain::CChain(CChain* pChain)
 {
@@ -363,6 +366,7 @@ CChain::CChain(CChain* pChain)
 
 	m_pNext=NULL;
 	m_pLabel=NULL;
+	m_pChain=NULL;										// don't copy parallel chains		
 
 	for(;pChain;pChain=pChain->m_pNext)
 	{
@@ -481,6 +485,32 @@ CChain* CChain::Add(char* name, CChain* Ptr, int where)
 		return Ptr->Add(name,where);							// add to existing chain
 }
 
+
+//--------------------------------------------------------
+// Add a parallel chain
+//--------------------------------------------------------
+CChain* CChain::AddChain()
+{
+	CChain* pChain;
+
+	for(pChain=this;pChain->m_pChain!=NULL;pChain=pChain->m_pChain);	// walk to end of chain
+
+	pChain->m_pChain=new CChain();								// add new link
+
+	return pChain->m_pChain;									// return start of new chain
+}
+
+//--------------------------------------------------------
+// Static version
+//--------------------------------------------------------
+CChain* CChain::AddChain(CChain* Ptr)
+{
+	if(Ptr==NULL)												// no chain yet
+		return new CChain();									// create new empty chain
+
+	return Ptr->AddChain();										// add new chain to it
+}
+
 //--------------------------------------------------------
 // Find a label by name in the chain
 //--------------------------------------------------------
@@ -555,3 +585,4 @@ int CType::Validate(int val)
 	}
 	return 1;													// ok
 }
+

@@ -36,13 +36,13 @@ typedef int (CEngine::*PFCT)(STR,STR,STR*);
 CEngine::CEngine()
 {
 	STR Commands[]={"ALIAS","ALIGN","ALLOW","AORG","CALLDEF","CALLER","CEND","CLASS","CLONE","CONST","COPY","CSEG","CTE","DEF","DELETE","DEMAND","DEND","DSEG",
-		"ELIF","ELSE","ELSEIF","END","ENDC","ENDIF","ENDM","ENDP","ENDT","ENUM","EPILOG","EQU","EVEN","FINAL","FLAGS","FORBID","FRIEND","GLOBAL","IF","IMPLEMENTS",
-		"INCLUDE","INTERFACE","LOCAL","MACRO","MOVE","MUTABLE","NEW","OPTIONS","PARAM","PEND","PRIVATE","PROC","PROCW","PROLOG","PROTECTED","PSEG","PUBLIC","PUTRETVAL",
+		"ELIF","ELSE","ELSEIF","END","ENDC","ENDIF","ENDM","ENDP","ENDT","ENUM","EPILOG","EQU","EVEN","FINAL","FLAGS","FORBID","FORWARD","FRIEND","GLOBAL","IF","IMPLEMENTS",
+		"INCLUDE","INTERFACE","LOCAL","MACRO","MOVE","MUTABLE","NEW","OPTIONS","PARAMS","PEND","PRIVATE","PROC","PROCW","PROLOG","PROTECTED","PSEG","PUBLIC","PUTRETVAL",
 		"REF","REQU","RETVAL","RORG","SIZE","SREF","STATIC","STRUCT","TYPEDEF","UNION","USES","VALID","VAR"};
 // TODO: commands REPEAT WHILE FOR
 
 	PFCT Values[]={Alias,Align,Allow,Aorg,CallDef,Macro,SegEnd,Class,Clone,VarCte,Include,Segment,VarCte,Def,DeleteObject,Demand,SegEnd,Segment,
-		EndBlock,EndBlock,EndBlock,EndBlock,EndClass,EndBlock,EndBlock,EndProc,EndType,Enum,Macro,Equate,Even,VarCte,Enum,Forbid,Friend,VarCte,Ifs,Implements,
+		EndBlock,EndBlock,EndBlock,EndBlock,EndClass,EndBlock,EndBlock,EndProc,EndType,Enum,Macro,Equate,Even,VarCte,Enum,Forbid,Forward,Friend,VarCte,Ifs,Implements,
 		Include,Class,VarCte,Macro,Move,VarCte,NewObject,0,Params,SegEnd,VarCte,Proc,Proc,Macro,VarCte,Segment,VarCte,PutRetval,
 		Ref,Equate,Retval,Rorg,Size,Ref,VarCte,Struct,Typdef,Struct,Uses,Valid,VarCte}; 
 
@@ -59,7 +59,7 @@ CEngine::CEngine()
 	m_InMacro=0;
 	m_CmdFlags=0;
 	
-	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,67);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
+	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,69);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
 
 	STR Macnames[]={"GETRETVAL","IMMEDATA","PASSPARAMS","PUTRETVAL"};
 	CMacro* Macptrs[]={&m_GetRetval,&m_ImmedData,&m_PassParams,&m_PutRetval};
@@ -923,12 +923,22 @@ int CEngine::Segment(STR label, STR cmd, STR* pLine)
 			}
 			pSegment->m_pDataseg=pDseg;						// ok, save it in code segment
 		}
-		SkipSeps(pLine," \t\n");								// skip any whitespace
+	}
+	else if(**pLine=='0')									// 0 means no data segment
+	{
+		(*pLine)++;											// skip the 0
+	}
+	else if((pSegment->m_Flags&0x0F)!=SF_DSEG)				// no data segment provided, not a DSEG
+	{
+		pNode=g_Symbols.Segments.find("$DATA");				// default data segment is $DATA 
+		if(pNode&&pNode->payload)
+			pSegment->m_pDataseg=(CSegment*)pNode->payload;	// save it in code segment
 	}
 
-	if(**pLine)												// flags provided in declaration
+	if(**pLine==',')										// flags provided in declaration
 	{
-		pSegment->m_Flags&=0x000F;							// erase old ones, except segment type
+		(*pLine)++;											// skip the comma
+		pSegment->m_Flags&=0x000F;							// erase old flags, except segment type
 		pSegment->m_Flags|=EvalExpression(pLine,4,1).Value&0xFFF0;	// replace with new ones
 	}
 
@@ -1126,7 +1136,7 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 		if(g_Symbols.pCurClass)								// if we're in a class
 		{
 			pProc=(CProc*)CChain::Find(label,g_Symbols.pCurClass->m_pMembers);		// see if it's a member
-			if(pProc)										// label should not exist
+			if(pProc)										// label should not exist  TODO: forwarded PROCs
 			{
 				g_Log.Error("Proc declared twice inside class",ERR_CRITICAL);		
 				return 1;
@@ -1164,15 +1174,22 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 		else												// not in a class
 		{
 			pProc=(CProc*)g_Symbols.FindLabel(label);		// see if it already exists 
-			if(pProc)										// label should not exist
+			if(pProc)										// label should not exist unless forwarded
 			{
-				g_Log.Error("Proc declared twice",ERR_CRITICAL);		
-				return 1;
+				if(!(pProc->m_Flags&LF_FORWARD)||!(pProc->m_Flags&LF_PROC))
+				{
+					g_Log.Error("Proc declared twice",ERR_CRITICAL);		
+					return 1;
+				}
+				pProc->m_Flags&=~LF_FORWARD;				// remove the forward flag
+				if(mode==LF_BLWP) pProc->m_Flags|=LF_BLWP;	// set BLWP flag if needed
 			}
-
-			pProc=new CProc(label,mode,g_Symbols.pCurSeg);	// create it with current address in current segment
-			g_Symbols.Labels.insert(label,(PTR)pProc);		// register non-member proc
-			if(pProc->m_Flags&LF_BLWP)						// need to insert BLWP vectors
+			else
+			{
+				pProc=new CProc(label,mode,g_Symbols.pCurSeg);	// create it with current address in current segment
+				g_Symbols.Labels.insert(label,(PTR)pProc);	// register non-member proc
+			}
+			if(mode==LF_BLWP)								// need to insert BLWP vectors
 				g_Symbols.pCurSeg->m_PC+=4;					// make room for 2 data words
 		}
 		pProc->m_Address=pProc->m_Value;					// in case it's modified later (if virtual or BLWP)
@@ -1183,7 +1200,7 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 		if((g_Symbols.pCurClass)&&(g_Symbols.pCurClass->m_Flags&LF_FINAL))
 			pProc->m_Flags|=LF_FINAL;						// all procs in a final class are final
 
-		// Handle calling type
+		// Handle calling type	TODO forwarded
 
 		name=GrabLabel(pLine);								// grab calltype name (if any)
 		if((name)&&(name[0])&&(strcmp(name,"FINAL")!=0)&&(strcmp(name,"VIRTUAL")!=0)&&(strcmp(name,"ABSTRACT")!=0))
@@ -1349,6 +1366,38 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 //--------------------------------------------------------
 int CEngine::EndProc(STR label, STR cmd, STR* pLine)
 {
+	CChain* pList;
+	CChain* pNameChain;
+	CLabel* pLabel;
+	int optional;
+
+	if(g_Symbols.Pass<2)
+	{														// for PARAMS, replace chains of names with chains of labels
+		for(pList=g_Symbols.pCurProc->m_pParams;pList;pList=pList->m_pChain)	// process chain of parameter chains
+		{
+			pNameChain=pList->m_pNext;						// remember head of name chain
+			pList->m_pNext=NULL;							// detach it
+			for(optional=0;pNameChain;pNameChain=pNameChain->m_pNext)	// process chain of names
+			{
+				if(pNameChain->m_Name&&(strcmp(pNameChain->m_Name,"(")==0))	// is it the "(" mark ?
+				{
+					optional=1;								// remaining parameters are optional
+					continue;								// skip this name
+				}
+
+				pLabel=g_Symbols.FindLabel(pNameChain->m_Name,1);	// find the label with this name, within scope
+				if(pLabel==NULL)
+					g_Log.Error("Label not found for PARAMS",ERR_WARNING);
+				else
+				{
+					pLabel->m_Flags|=LF_PARAM;				// set PARAM flag
+					if(optional) pLabel->m_Flags|=LF_OPTIONAL;	// set optional flag if "(" was encountered
+					pList->Add(pLabel,-1);					// add to parameter list (now a chain of labels)
+				}
+			} // end of chain of names
+		} // end of chain of chains
+	}
+
 	g_Symbols.pCurProc=NULL;								// no more current procedure
 	m_CmdFlags&=~CF_ALL;									// clear all command flags
 	m_CurrFlags=0;											// clear all typedef flags
@@ -1384,6 +1433,52 @@ int CEngine::Def(STR label, STR cmd, STR* pLine)
 		}
 	}
 	return 0;	
+}
+
+
+//--------------------------------------------------------
+// Declare a temporary label defined later	FORWARD
+//--------------------------------------------------------
+int CEngine::Forward(STR label, STR cmd, STR* pLine)
+{
+	CAVLnode* pNode;
+	CLabel* pLab;
+	CProc* pProc;
+	STR name;
+
+	if(g_Symbols.Pass>1) return 0;							// only on first pass
+	if((label==NULL)||(label[0]==0)) return 0;				// ignored if no label
+
+	pNode=g_Symbols.Labels.find(label);						// find the label
+	if(pNode)												// already exists
+	{
+		g_Log.Error("FOWARD label already exits",ERR_WARNING);
+		return 1;
+	}
+
+	
+	name=GrabLabel(pLine);									// grab name
+	if(!name) return 0;										// no type specified
+
+	if(strcmp(name,"CLASS")==0)								// class
+	{
+		pLab->m_Flags|=LF_CLASS;							// set class flag
+	}
+	else if((strcmp(name,"PROC")==0)||(strcmp(name,"PROCW")==0))	// procedure
+	{
+		pProc=new CProc(label,0,g_Symbols.pCurSeg);			// create it with current address in current segment
+		g_Symbols.Labels.insert(label,(PTR)pProc);			// register non-member proc
+		pProc->m_Flags|=LF_PROC|LF_FORWARD;					// set proc flag
+	}
+	else if((pNode=g_Symbols.Types.find(name)))				// data type
+	{
+		pLab=new CLabel(label,0);							// create a new label
+		pLab->m_pType=(CType*)pNode->payload;				// replace type in label object
+		pLab->m_Flags|=LF_FORWARD;							// set forward flag
+		g_Symbols.Labels.insert(label,(PTR)pLab);			// register label
+	}
+
+	return 0;
 }
 
 //--------------------------------------------------------
@@ -1521,45 +1616,41 @@ int CEngine::Uses(STR label, STR keyword, STR* pLine)
 int CEngine::Params(STR label, STR keyword, STR* pLine)
 {
 	STR name;
-	CLabel* pLabel;
+	CChain* pChain;
+	int optional=0;
 
 	if(g_Symbols.Pass>1) return 0;							// ignored at pass 2
 
 	if(!g_Symbols.pCurProc)									// only valid inside procedure
 	{
-		g_Log.Error("PARAM is only valid inside a PROC",ERR_WARNING);
+		g_Log.Error("PARAMS is only valid inside a PROC",ERR_WARNING);
 		return 0;											// ignore
 	}
 
-	SkipSeps(pLine," \t\n");
-	if(**pLine==0)											// no label = reset list
-	{
-		if(g_Symbols.pCurProc->m_pParams)
-		{
-			delete g_Symbols.pCurProc->m_pParams;
-			g_Symbols.pCurProc->m_pParams=NULL;
-		}
-	}
+	pChain=CChain::AddChain(g_Symbols.pCurProc->m_pParams);	// add new chain to param chain
+	if(g_Symbols.pCurProc->m_pParams==NULL) g_Symbols.pCurProc->m_pParams=pChain;	// first time
 
 	while(**pLine)											// process comma-separated list
 	{
+		if(**pLine=='(')									// mark to indicate optional params: ,(name) syntax
+		{
+			(*pLine)++;										// skip the (
+			if(!optional) pChain->Add("(",-1);				// add mark to parameter list
+			optional=1;										// do it only once
+		}
 		name=GrabLabel(pLine);								// grab name
 		if(name==NULL) break;
-		pLabel=g_Symbols.FindLabel(name,1);					// find the label, within scope
-		free(name);
+		pChain->Add(name,-1);								// add name to parameter list
 
-		if(pLabel==NULL)
-			g_Log.Error("Label not found for PARAM",ERR_WARNING);
-		else
+		if(**pLine==')') (*pLine)++;						// ignore )
+		if(**pLine=='(')									// mark to indicate optional params: (,name) syntax
 		{
-			pLabel->m_Flags|=LF_PARAM;						// set PARAM flag
-			g_Symbols.pCurProc->m_pParams=CChain::Add(pLabel,g_Symbols.pCurProc->m_pParams,-1);	// add to parameter list
+			(*pLine)++;										// skip the (
+			if(!optional) pChain->Add("(",-1);				// add mark to parameter list (only once)
+			optional=1;
 		}
-
-		SkipSeps(pLine," \t");								// skip separators
 		if(**pLine!=',') break;								// no more labels
 		(*pLine)++;											// skip the comma ,
-		SkipSeps(pLine," \t");								// and separators
 	}
 
 	return 0;
@@ -3453,7 +3544,7 @@ int CEngine::ParseCall(STR* pLine, STR macroname)
 		pLabel1=g_Symbols.FindLabel(name1,1);				// check labels  
 		if(!pLabel1)										// error label not found
 		{
-			g_Log.Error("Label not found",ERR_ENDLINE);
+			g_Log.Error("Label not found for call macro",ERR_ENDLINE);
 			return 1;
 		}
 		if(pLabel1->m_Flags&LF_OBJECT)						// check if it's an object
@@ -3676,50 +3767,152 @@ int CEngine::ParseCall(STR* pLine, STR macroname)
 
 //--------------------------------------------------------
 // Parse arguments of a CALL, copy them into proc params
-// Syntax: CALL(@VAR1,Rx,VAR2,>1234)  TODO: @VAR(Rx), *Rx, *Rx+, @OBJ1.VAR1  *Rx->CLASS:VAR1  *PTR->VAR1 not allowed?
-// Destination: could be static variable, member variable (indexed with R9) or stacked variable (indexed with R10)
+// Syntax: CALL(@VAR1,Rx,VAR2,>1234),@retval
 //--------------------------------------------------------
 int CEngine::ParseParams(STR* pLine, CProc* pProc)
 {
+	CChain* pList;
 	CChain* pChain;
-	int	Flags=0,immed=0;
+	int	Flags,immed,ok=0,noargs;
+	int listnb,par,i;
+	STR oldline;
+	STR nbpar0=NULL;
+	STR nbpar1=NULL;
+	STR nbpar2=NULL;
+	STR parlist0=NULL;
+	STR parlist1=NULL;
+	STR parlist2=NULL;
 
 	m_PassParams.Reset(3);									// reset special macros
 	m_ImmedData.Reset(3);
 	m_GetRetval.Reset(3);
 	
-	if(**pLine!='(') return 0;								// no arguments passed after proc name: done
-
-	(*pLine)++;												// skip the ( sign
-	SkipSeps(pLine," \t\n");								// and any spaces	
-
-	for(pChain=pProc->m_pParams;**pLine&&(**pLine!=')');pChain=pChain->m_pNext)		// process comma-separated list of arguments and parameter chain
+	if(pProc->m_pParams==NULL)								// no params were defined
 	{
-		if(!pChain)											// no more parameters declared
+		if(**pLine!='(') return 0;							// no arguments passed after proc name: done
+		(*pLine)++;											// skip the ( sign
+		SkipSeps(pLine," \t\n");							// and any spaces	
+		if(**pLine==')') return 0;							// empty argument list () after proc name: done
+		g_Log.Error("No PARAMS defined in this PROC",ERR_WARNING);
+		return 1;
+	}
+	else if(**pLine=='(')									// (argument_list) syntax
+	{
+		(*pLine)++;											// skip the ( sign
+		SkipSeps(pLine," \t\n");							// and any spaces	
+		if(**pLine==')') noargs=1;							// empty argument list () after proc name
+		else noargs=0;										// flag to indicate no arguments passed in the CALL
+	}
+	else noargs=1;											//	no (args) syntax
+	
+	oldline=*pLine;											// remember this point
+
+	for(pList=pProc->m_pParams,listnb=0;pList;pList=pList->m_pChain,listnb++)	// check parallel chains corresponding to individual PARAMS statements
+	{
+		Flags=0;											// init variables changed by GenerateMove()
+		immed=0;
+		pChain=pList->m_pNext;								// pointer to a PARAMS list
+		
+		if((pChain)&&(strncmp(pChain->m_pLabel->m_Name,"PARLIST@",8)==0))	// parameter list number requested
 		{
-			g_Log.Error("Too many arguments upon calling",ERR_WARNING);
-			return 1;
+			if(!parlist0)									// prepare commands with full label name (only once)
+			{
+				parlist0=_strcata(" CLR @",pChain->m_pLabel->m_Name);
+				parlist1=_strcata(" INC @",pChain->m_pLabel->m_Name);
+				parlist2=_strcata(" INCT @",pChain->m_pLabel->m_Name);
+			}
+			pChain=pChain->m_pNext;							// skip this parameter
+		}
+		if((pChain)&&(strncmp(pChain->m_pLabel->m_Name,"NBPAR@",6)==0))	// parameter count requested
+		{	
+			if(!nbpar0)										// prepare commands
+			{
+				nbpar0=_strcata(" CLR @",pChain->m_pLabel->m_Name);	
+				nbpar1=_strcata(" INC @",pChain->m_pLabel->m_Name);
+				nbpar2=_strcata(" INCT @",pChain->m_pLabel->m_Name);
+			}
+			pChain=pChain->m_pNext;							// skip this parameter
 		}
 
-		if(GenerateMove(1,pLine,&m_PassParams,pChain->m_pLabel,pProc->m_Size+2,&Flags,&immed)) return 1;
-		SkipSeps(pLine," \t\n");
+		par=0;												// number of params
+		if(!pChain)											// empty PARAMS list
+		{
+			if(noargs)										// no arguments passed
+			{
+				ok=1;										// perfect, we're done
+				break;
+			}
+			continue;										// skip this empty list, arguments were provided
+		}
+		if(noargs)											// no arguments in the CALL
+		{
+			if((pChain->m_pLabel->m_Flags&LF_OPTIONAL)==0)	continue;	// first param is not optional: skip this chain
+			ok=1;											// match found
+			break;
+		}
 
-		if(**pLine==',')									// more arguments to come
+		for(;(pChain)&&(**pLine)&&(**pLine!=')');pChain=pChain->m_pNext)		// process comma-separated list of arguments and parameter chain
 		{
-			(*pLine)++;										// skip the comma
-			continue;
-		}
-		else if(**pLine==')')								// end of list
+			if(GenerateMove(1,pLine,&m_PassParams,pChain->m_pLabel,pProc->m_Size+2,&Flags,&immed)) break;	// exit loop if error
+			SkipSeps(pLine," \t\n");
+			par++;											// count parameters
+			if(**pLine==',')								// more arguments to come
+			{
+				(*pLine)++;									// skip the comma
+			}
+			else if(**pLine==')')							// end of list
+			{
+				(*pLine)++;									// skip the )
+				if((pChain->m_pNext)&&!(pChain->m_pNext->m_pLabel->m_Flags&LF_OPTIONAL)) break;	// more params declared, not optional
+				ok=1;										// indicate success
+				break;										// done
+			}
+			else break;										// illegal syntax
+		} // param loop
+		if(ok) break;										// success
+
+		*pLine=oldline;										// reset line pointer
+		m_PassParams.Reset(3);								// reset special macros
+		m_ImmedData.Reset(3);
+		m_GetRetval.Reset(3);
+	} // list loop
+
+	if(!ok)													// nothing worked
+	{
+		g_Log.Error("CALL argument list does not match PARAMS for this PROC",ERR_ENDLINE);
+		if(parlist0) delete parlist0;						// cleanup
+		if(parlist1) delete parlist1;
+		if(parlist2) delete parlist2;
+		if(nbpar0) delete nbpar0;
+		if(nbpar1) delete nbpar1;
+		if(nbpar2) delete nbpar2;
+		return 1;
+	}
+
+	if(parlist0)											// list number was requested
+	{
+		m_PassParams.AppendLine(parlist0);					// first list is #0: issue CLR statement
+		for(i=0;i<listnb;i+=2)								
 		{
-			(*pLine)++;										// skip the )
-			break;											// done
+			if(listnb-i==1) m_PassParams.AppendLine(parlist1);		// for uneven numbers: issue INC statement
+			else m_PassParams.AppendLine(parlist2);			// otherwise INCT
 		}
-		else
+	}
+	if(nbpar0)												// list number was requested
+	{
+		m_PassParams.AppendLine(nbpar0);					// no params: issue CLR statement
+		for(i=0;i<par;i+=2)								
 		{
-			g_Log.Error("Error in CALL argument list",ERR_ENDLINE);
-			return 1;
+			if(par-i==1) m_PassParams.AppendLine(nbpar1);		// for uneven numbers: issue INC statement
+			else m_PassParams.AppendLine(nbpar2);			// otherwise INCT
 		}
-	} // param loop
+	}
+	if(parlist0) delete parlist0;							// cleanup
+	if(parlist1) delete parlist1;
+	if(parlist2) delete parlist2;
+	if(nbpar0) delete nbpar0;
+	if(nbpar1) delete nbpar1;
+	if(nbpar2) delete nbpar2;
 
 	if(Flags&0x01)											// R1 was saved inside GenerateMove (Flags was set)
 	{
@@ -3794,7 +3987,8 @@ CLabel* CEngine::CodeLabel(STR Name, CType* pType, CClass* pClass)
 		else pLabel->m_Flags|=LF_PROTECTED;					// protected by default
 		if(m_CmdFlags&CF_LOCAL1) pLabel->m_Flags|=LF_LOCAL;	// set scope flag
 		else if((m_CmdFlags&CF_LOCAL)&&(!(m_CmdFlags&CF_GLOBAL1))) pLabel->m_Flags|=LF_LOCAL;
-		if(!(m_CmdFlags&CF_MUTABLE1)&&(!(m_CmdFlags&CF_MUTABLE)||(m_CmdFlags&CF_CONST1))) pLabel->m_Flags|=LF_CONST;
+		if(!(m_CmdFlags&CF_MUTABLE1)&&(!(m_CmdFlags&CF_MUTABLE)||(m_CmdFlags&CF_CONST1))) 
+			pLabel->m_Flags|=LF_CONST;
 
 	}
 	else													// pass 2
@@ -4794,6 +4988,7 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 	
 	if(size1>size2)
 	{
+		if(command==1) return 1;							// error if PASSPARAM
 		g_Log.Error("Source is bigger than destination, truncated",ERR_WARNING);
 	}
 	size=min(size1,size2);									// calculate minimum size
@@ -5139,19 +5334,19 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 	return 0;
 }
 
-
 // PROBLEM: for member PROC, variables are common to all objects (i.e. static by default). But space reserved in object data space.
 // PROBLEM: how to init objects placed on stack (declared as variables in a stacked proc) ?
 // PROBLEM: how to init objects that are members of other objects ?
 
 // TODO: decide if non-virtual BL proc should be in v-table
-// TODO: decide whether no data segment specified means $DATA
 
 // TODO: rearrange label flags so user can have private flags in call type
 // TODO: finer distribution of error codes
 
 // TODO: define OOSTAK in segment commands ?
-// TODO: inner classes ?
+// TODO: inner classes ? 
+
+// TODO: init file with all predefined labels, types, macros, etc.
 
 /*  TODO: commands for classes
 v CLASS

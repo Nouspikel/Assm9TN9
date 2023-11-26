@@ -50,6 +50,7 @@ public:
 	int Equate(STR label, STR cmd, STR* pLine);
 	int Even(STR label, STR cmd, STR* pLine);
 	int Forbid(STR label, STR cmd, STR* pLine);
+	int Forward(STR label, STR cmd, STR* pLine);
 	int Friend(STR label, STR cmd, STR* pLine);
 	int Ifs(STR label, STR keyword, STR* pLine);
 	int Implements(STR label, STR cmd, STR* pLine);

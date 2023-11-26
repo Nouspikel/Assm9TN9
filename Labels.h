@@ -15,21 +15,24 @@ public:
 class CChain
 {
 public:
-	CChain();
-	CChain(CChain* pLab);
-	CChain(char* name, CChain* pNxt=NULL);
-	CChain(CLabel* pLab, CChain* pNxt=NULL);
-	~CChain();
-	CChain* Add(CLabel* pLab, int where);
-	CChain* Add(char* name, int where);
-	static CChain* Add(CLabel* pLab, CChain* Ptr, int where);
-	static CChain* Add(char* name, CChain* Ptr, int where);
-	static CLabel* Find(STR name, CChain* Ptr);
-	CLabel* Find(STR name);	
+	CChain();									// default constructor
+	CChain(CChain* pLab);						// copy constructor
+	CChain(CLabel* pLab, CChain* pNxt=NULL);	// constructor adding label to chain
+	CChain(char* name, CChain* pNxt=NULL);		// constructor adding string to chain
+	~CChain();									// destructor
+	CChain* Add(CLabel* pLab, int where);		// add label to chain
+	static CChain* Add(CLabel* pLab, CChain* Ptr, int where);	// static version, add label to chain
+	CChain* Add(char* name, int where);			// add string to chain
+	static CChain* Add(char* name, CChain* Ptr, int where);		// static version, add name to chain
+	CChain* AddChain();							// add parallel chain (chain of chains)
+	static CChain* AddChain(CChain* Ptr);				// static version, add parallel chain
+	CLabel* Find(STR name);						// find label or string by name
+	static CLabel* Find(STR name, CChain* Ptr);	// static version, find label or string by name
 
-	CChain *m_pNext;
-	CLabel *m_pLabel;
-	char* m_Name;
+	CChain *m_pNext;		// next link
+	CLabel *m_pLabel;		// payload: label ptr
+	char* m_Name;			// payload: string ptr
+	CChain* m_pChain;		// payload: chain ptr (chain of chains)
 };
 
 class CSegment

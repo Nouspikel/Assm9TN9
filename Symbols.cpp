@@ -293,7 +293,7 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 			s4=_strcata(s2,"%");							// ditto with proc name					
 			s4=_strcata(s4,pCurMacro->m_Name,1);			// append macro name
 			s4=_strcata(s4,"%",1);							// append another %					
-			s4=_strcata(s3,buf,1);							// label@proc%macroname%invocation (or label:class@proc%macroname%invocation)
+			s4=_strcata(s4,buf,1);							// label@proc%macroname%invocation (or label:class@proc%macroname%invocation)
 		}
 
 		if(s4) pNode=g_Symbols.Labels.find(s4);				// try to find label@proc%macroname%invocation
