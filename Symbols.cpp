@@ -32,6 +32,7 @@ CSymbols::CSymbols()
     pCurProc=NULL;
 	pCurMacro=NULL;
 	m_pLastRef=NULL;
+	pSource=NULL;
 	SegNb=2;
 	m_LastAnon=1;
 	Pass=1;

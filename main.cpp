@@ -205,5 +205,3 @@ class SType
 }
 
 */
-// TODO: debug STRUCT
-// TODO: structure declaration, complex types (recurrence?)

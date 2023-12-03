@@ -92,18 +92,54 @@ CT_BL CALLDEF LF_BL
 
 	CSEG	"TEST"
 
+* Classes that refer to each other
+
+CL2	FORWARD	CLASS
+
+CL1	CLASS	
+PT1	CL2*	pointers are ok	
+OB1	CL2		this is not allowed
+
+PR2	FORWARD PROC,CT_BL
+PR1	PROC	CT_BL
+	CALL	@PR2
+	RETURN
+	ENDP
+
+PR2	PROC	CT_BL
+	RETURN
+	ENDP
+
+	ENDC
+
+CL2	CLASS
+PT2	CL1*
+OB2	CL1		this is allowed since CL1 is declared
+	ENDC
+
 * Procs that call each other
-P2	FORWARD	PROC
+
+P2	FORWARD	PROC,CT_BL
+
 P1	PROC	CT_BL
 	CALL	@P2
 	B	*11
-	VAR:
 	ENDP
 
 P2	PROC	CT_BL
 	CALL	@P1
 	B	*11
 	ENDP
+
+* MOVE an undeclared variable
+
+	VAR:
+V1	DATA[2]	{>1111,>2222}
+V2	FORWARD DATA[3]
+	
+	MOVE	@V1,@V2
+
+V2	DATA[2]	{0,0}
 
 	CEND
 	END

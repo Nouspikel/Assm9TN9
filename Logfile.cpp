@@ -68,11 +68,11 @@ int CLogfile::Open(char* filename,int append)
 //--------------------------------------------------------
 // Issues error message
 //--------------------------------------------------------
-void CLogfile::Error(STR message, int level)
+void CLogfile::Error(STR message, int level, int pass)
 {
 	char buffer[80];
 
-	if(level>m_WarnLevel)
+	if((level>m_WarnLevel)&&(((pass&0x01)&&(g_Symbols.Pass<2))||((pass&0x02)&&(g_Symbols.Pass>1))))
 	{
 		if(level>m_ErrLevel)								// announce either error or warning
 			m_File.write("Error: ",7);

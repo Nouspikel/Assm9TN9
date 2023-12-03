@@ -611,15 +611,17 @@ long CParser::GetBinary(STR* pLine)
 //--------------------------------------------------------
 char* CParser::_strndup(const char *s, int n)
 { 
+	char* s2;
 
 	int len=strlen(s);									// get string length
 	if(n<len) len=n;									// minimum
 
-	char* s2=(char *)malloc(len+1);						// alloc enough space (including endmark)
+	s2=(char *)malloc(len+1);							// alloc enough space (including endmark)
 	if (s2==NULL) return NULL;							// allocation error
 
 	s2[len]='\0';										// install endmark
-	return (char *)memcpy(s2,s,len);					// duplicate original string content
+	memcpy(s2,s,len);									// duplicate original string content
+	return s2;
 } 
 
 //--------------------------------------------------------

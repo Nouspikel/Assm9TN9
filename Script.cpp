@@ -63,7 +63,7 @@ int CScript::Open(STR filename)
 //----------------------------------------------------------------------------------
 void CScript::Run()
 {
-    STR cmd;
+    STR cmd=NULL;
 
     char line[1001];
 	STR pLine;
@@ -75,6 +75,7 @@ void CScript::Run()
 		g_Log.Comment(line);								// log command line
 
 		if(line[0]=='*') continue;							// comment line
+		if(cmd) free(cmd);
         cmd=GrabLabel(&pLine);								// get command
         if((!cmd)||(!cmd[0]))continue;                      // empty line
 
@@ -86,6 +87,7 @@ void CScript::Run()
             g_Log.Error("Unknown script command",ERR_ENDLINE);
         }
     }
+	if(cmd) free(cmd);
 }                                                  
 
 //----------------------------------------------------------------------------------

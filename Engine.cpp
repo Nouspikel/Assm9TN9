@@ -123,7 +123,8 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 		pOldMacro=g_Symbols.pCurMacro;						// remember current macro ptr
 		g_Symbols.pCurMacro=pMacro;							// register new one
 	}
-	else return 0;											// neither file nor macro: nothing to do
+	else 
+		return 0;											// neither file nor macro: nothing to do
 	m_Depth++;												// nesting level
 
 	while(1)												// one line at a time
@@ -360,6 +361,11 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 					if(pMac->Invoke(NULL,line)>0)			// process the invocation
 					{														// an error occured
 						g_Log.Error("PROC epilog invocation error",ERR_ENDLINE);
+						if(filename)
+						{
+							g_Symbols.pSource=pOldSource;	// restore parent file ptr (if any)
+							g_Symbols.CurLine=NULL;			// no more current line
+						}
 						return 0;
 					}
 					if(g_Symbols.pCurProc->m_Name) pMac->SetParam('N',g_Symbols.pCurProc->m_Name);	// pass proc name as a macro param
@@ -367,7 +373,15 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 					_itoa(g_Symbols.pCurProc->m_Size&0xFFFF,buf,10);			
 					pMac->SetParam('S',buf);				// %S will be proc size  
 					ret=Parse(pMac,NULL);					// recursive call to process the macro body
-					if(ret>0) return ret;
+					if(ret>0) 
+					{
+						if(filename)
+						{
+							g_Symbols.pSource=pOldSource;			// restore parent file ptr (if any)
+							g_Symbols.CurLine=NULL;					// no more current line
+						}
+						return ret;
+					}
 				}
 			}
 		}
@@ -379,7 +393,15 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 	catch(int level)
 	{
 		if(level<4) continue;
-		else return level;
+		else 
+		{
+			if(filename)
+			{		
+				g_Symbols.pSource=pOldSource;				// restore parent file ptr (if any)
+				g_Symbols.CurLine=NULL;						// no more current line
+			}
+			return level;
+		}
 	}
 	}
 
@@ -1136,9 +1158,14 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 		if(g_Symbols.pCurClass)								// if we're in a class
 		{
 			pProc=(CProc*)CChain::Find(label,g_Symbols.pCurClass->m_pMembers);		// see if it's a member
-			if(pProc)										// label should not exist  TODO: forwarded PROCs
+			if(pProc)										// label should not exist
 			{
-				g_Log.Error("Proc declared twice inside class",ERR_CRITICAL);		
+				if(!(pProc->m_Flags&LF_FORWARD)||!(pProc->m_Flags&LF_PROC))
+				{
+					g_Log.Error("Proc declared twice inside class",ERR_CRITICAL);		
+					return 1;
+				}
+				if(mode==LF_BLWP) pProc->m_Flags|=LF_BLWP;	// set BLWP flag if needed
 				return 1;
 			}
 
@@ -1181,7 +1208,6 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 					g_Log.Error("Proc declared twice",ERR_CRITICAL);		
 					return 1;
 				}
-				pProc->m_Flags&=~LF_FORWARD;				// remove the forward flag
 				if(mode==LF_BLWP) pProc->m_Flags|=LF_BLWP;	// set BLWP flag if needed
 			}
 			else
@@ -1200,7 +1226,7 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 		if((g_Symbols.pCurClass)&&(g_Symbols.pCurClass->m_Flags&LF_FINAL))
 			pProc->m_Flags|=LF_FINAL;						// all procs in a final class are final
 
-		// Handle calling type	TODO forwarded
+		// Handle calling type
 
 		name=GrabLabel(pLine);								// grab calltype name (if any)
 		if((name)&&(name[0])&&(strcmp(name,"FINAL")!=0)&&(strcmp(name,"VIRTUAL")!=0)&&(strcmp(name,"ABSTRACT")!=0))
@@ -1210,6 +1236,10 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 				g_Log.Error("PROC calling type does not exist",ERR_WARNING);		
 			else
 			{
+				if((pProc->m_Flags&LF_FORWARD)&&(pProc->m_pCalltype!=(CCalltype*)pNode->payload))
+				{
+						g_Log.Error("Calling type does not match FORWARD definition",ERR_MISCODE);		
+				}
 				pProc->m_pCalltype=(CCalltype*)pNode->payload;		// point to calling type
 				if(pProc->m_pCalltype->m_Flags&(LF_BL|LF_BLWP|LF_STACKRT))	// calling type defines a type of call
 					pProc->m_Flags&=~(LF_BL|LF_BLWP|LF_STACKRT);	// remove existing flags
@@ -1227,6 +1257,7 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 			}
 		}
 
+		pProc->m_Flags&=~LF_FORWARD;				// remove the forward flag
 		// Handle keywords (if any)
 
 		if(**pLine==',')									// there is more
@@ -1444,7 +1475,10 @@ int CEngine::Forward(STR label, STR cmd, STR* pLine)
 	CAVLnode* pNode;
 	CLabel* pLab;
 	CProc* pProc;
-	STR name;
+	CClass* pClass;
+	STR name=NULL;
+	CValue val;
+	int size,i;
 
 	if(g_Symbols.Pass>1) return 0;							// only on first pass
 	if((label==NULL)||(label[0]==0)) return 0;				// ignored if no label
@@ -1455,29 +1489,75 @@ int CEngine::Forward(STR label, STR cmd, STR* pLine)
 		g_Log.Error("FOWARD label already exits",ERR_WARNING);
 		return 1;
 	}
-
 	
 	name=GrabLabel(pLine);									// grab name
-	if(!name) return 0;										// no type specified
+	if(!name) return 0;										// none specified
 
 	if(strcmp(name,"CLASS")==0)								// class
 	{
-		pLab->m_Flags|=LF_CLASS;							// set class flag
+		pClass=new CClass(label);							// create class
+		g_Symbols.Classes.insert(label,(PTR)pClass);		// register it
+		pClass->m_pSegment=g_Symbols.pCurSeg;				// use current segment
+		pClass->m_Flags|=LF_CLASS|LF_FORWARD;				// set forward flag
 	}
 	else if((strcmp(name,"PROC")==0)||(strcmp(name,"PROCW")==0))	// procedure
 	{
 		pProc=new CProc(label,0,g_Symbols.pCurSeg);			// create it with current address in current segment
 		g_Symbols.Labels.insert(label,(PTR)pProc);			// register non-member proc
-		pProc->m_Flags|=LF_PROC|LF_FORWARD;					// set proc flag
+		pProc->m_Flags|=LF_PROC|LF_FORWARD;					// set forward flag
+		free(name);
+		if(**pLine!=',') return 0;							// no calling type provided
+		(*pLine)++;											// skip the comma
+		name=GrabLabel(pLine);								// grab calling type
+		if(!name) return 0;									// no type specified
+
+		pNode=g_Symbols.Calltypes.find(name);				// see if it exists
+		if(pNode==NULL)
+			g_Log.Error("PROC calling type does not exist",ERR_WARNING);		
+		else
+		{
+			pProc->m_pCalltype=(CCalltype*)pNode->payload;		// point to calling type
+			if(pProc->m_pCalltype->m_Flags&(LF_BL|LF_BLWP|LF_STACKRT))	// calling type defines a type of call
+				pProc->m_Flags&=~(LF_BL|LF_BLWP|LF_STACKRT);	// remove existing flags
+			pProc->m_Flags|=pProc->m_pCalltype->m_Flags&(LF_BL|LF_BLWP|LF_STACKRT);		// set all flags in calling type
+		}
 	}
 	else if((pNode=g_Symbols.Types.find(name)))				// data type
 	{
+		if(m_pLabel)										// inside structure/union
+		{
+			g_Log.Error("FORWARD not allowed within structure/union",ERR_ENDLINE);
+			return 1;
+		}
 		pLab=new CLabel(label,0);							// create a new label
 		pLab->m_pType=(CType*)pNode->payload;				// replace type in label object
 		pLab->m_Flags|=LF_FORWARD;							// set forward flag
 		g_Symbols.Labels.insert(label,(PTR)pLab);			// register label
+		if(**pLine=='*')									// pointer
+		{
+			pLab->m_Flags|=LF_PTR;							// set pointer flag
+			pLab->m_Size=2;									// all pointers are 2 bytes
+		}
+		else
+		{
+			for(i=0,size=1;i<4;i++)							// arrays (max 4 dimensions)
+			{
+				if(**pLine!='[') break;						// no more dimensions
+				(*pLine)++;									// skip the [
+				val=EvalExpression(pLine,4);
+				size*=val.Value;
+				if(**pLine!=']')
+				{
+					g_Log.Error("Missing ] sign, truncating",ERR_MISCODE);
+					break;
+				}
+				(*pLine)++;									// skip the ]
+			}
+			pLab->m_Size=size*pLab->m_pType->m_Size;		// total size of forwarded label
+		}
 	}
 
+	if(name) free(name);
 	return 0;
 }
 
@@ -1920,7 +2000,13 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 			if(g_Symbols.Pass==1)							// first pass
 			{
 				if(pLabel)									// label should not exist
-					g_Log.Error("Label declared twice",ERR_MISCODE);
+				{
+					if(!pLabel->m_Flags&LF_FORWARD)
+					{
+						g_Log.Error("Label declared twice",ERR_ENDLINE);
+						return 1;
+					}
+				}
 				else
 				{
 					if((m_CmdFlags&CF_LOCAL1)||(m_CmdFlags&CF_GLOBAL1))
@@ -1979,8 +2065,9 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 					pLabel->m_Value-=size;					// reserve its size on the stack
 			}
 		}
+		pLabel->m_Flags&=~LF_FORWARD;						// remove forward flag, if any
 	}
-	else													// inside structure/union   TODO: pointers, initialize
+	else													// inside structure/union
 	{
 		if((label==NULL)||(*label==0))						// no label provided
 		{
@@ -2354,6 +2441,10 @@ int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine)
 		return pLabel->m_Size;								// don't initialize members
 	}
 */
+	if((pLabel->m_Flags&LF_FORWARD)&&(pLabel->m_Size!=tot))
+	{
+		g_Log.Error("Array size does not match FORWARD declaration",ERR_WARNING);
+	}
 	pLabel->m_Size=tot;										// declared size (possible 0 if variable size)
 	SkipSeps(pLine," \t");									// skipe whitespace
 	for(size=0;;)											// use up all initialization (in case more arrays on same line)
@@ -2380,7 +2471,11 @@ int CEngine::InitArray(STR* pLine, CLabel* pLabel, int ofptrs)
 	int count=0,grain,elements,dim,Dseg,indata=0;
 
 	if(**pLine!='{')										// make sure it starts with {
+	{
 		g_Log.Error("Array initialisation: missing { sign",ERR_WARNING);
+		FindSeps(pLine," \t\n");							// skip the rest of the line
+		return 0;
+	}
 	else
 	{
 		(*pLine)++;											// skip the {
@@ -2428,6 +2523,7 @@ int CEngine::InitArray(STR* pLine, CLabel* pLabel, int ofptrs)
 		if(pLabel->m_Size==0)
 		{
 			g_Log.Error("Variable size arrays (e.g. AR[3][] ) must be intialized",ERR_ENDLINE);
+			FindSeps(pLine," \t\n");						// skip the rest of the line
 			return 0;
 		}
 	}
@@ -2761,28 +2857,6 @@ CValue CEngine::ResolveName(STR* pLine, int digits)
 		break;												// done with complex notation
 	} // for (complex)
 	return val;
-/*
-	while(1)												// array[i] or .member or complex notation: [][] or []. or .[] or .. or even more complex
-	{
-		if(**pLine=='[')									// array syntax
-		{
-			(*pLine)++;										// skip the [
-			index=EvalExpression(pLine,4,1);				// get the index
-			if(**pLine!=']')								// error: missing ] in array notation
-				;
-			val.Value+=index.Value;							// TODO: multiply index by data size (from label object)
-			continue;										// in case it's complex
-		}
-		if(**pLine=='.')									// member syntax
-		{
-			(*pLine)++;										// skip the dot
-			// TODO: check if structure or union (or object) add offset to value, check data type
-			continue;										// in case it's complex
-		}
-		break;												// done with complex notation
-	}
-*/	
-
 }
 
 
@@ -2830,15 +2904,19 @@ int CEngine::Class(STR label, STR cmd, STR* pLine)
 	{
 		if(pNode)											// class should not exist
 		{
-			g_Log.Error("Class declared twice",ERR_CRITICAL);		
-			return 1;
+			pClass=(CClass*)pNode->payload;					// point to it 
+			if(!pClass->m_Flags&LF_FORWARD)
+			{
+				g_Log.Error("Class declared twice",ERR_CRITICAL);		
+				return 1;
+			}
 		}
 		else												// create it
 		{
 			pClass=new CClass(label);						// create class
 			g_Symbols.Classes.insert(label,(PTR)pClass);	// register it
-			pClass->m_pSegment=g_Symbols.pCurSeg;			// use current segment
 		}
+		pClass->m_pSegment=g_Symbols.pCurSeg;				// use current segment
 	}
 	else													// second pass
 	{
@@ -2991,7 +3069,7 @@ int CEngine::EndClass(STR label, STR cmd, STR* pLine)
 	
 	// Generate v-table initialisation data
 
-	if(g_Symbols.pCurClass->m_pMembers &&(pProc=(CProc*)g_Symbols.pCurClass->m_pMembers->Find("DESTROY")))	// find destructor
+	if(g_Symbols.pCurClass->m_pMembers &&(pProc=(CProc*)g_Symbols.pCurClass->m_pMembers->Find("DTOR")))	// find destructor
 	{
 		g_Output.EncodeWord(pProc->m_Value);				// write destructor offset to code segment
 	}
@@ -3020,7 +3098,7 @@ int CEngine::EndClass(STR label, STR cmd, STR* pLine)
 	}
 	g_Output.EncodeWord(0);									// end mark
 
-	if(g_Symbols.pCurClass->m_pMembers &&(pProc=(CProc*)g_Symbols.pCurClass->m_pMembers->Find(g_Symbols.pCurClass->m_Name)))	// find constructor
+	if(g_Symbols.pCurClass->m_pMembers &&(pProc=(CProc*)g_Symbols.pCurClass->m_pMembers->Find("CTOR")))	// find constructor
 	{
 		g_Output.EncodeWord(pProc->m_Value);				// write constructor offset to code segment
 	}
@@ -4140,31 +4218,37 @@ int CEngine::DeclareObject(STR label, CClass* pClass,STR* pLine)
 
 	if((m_pTypedef)&&(m_TypeType>2))						// various language checks
 	{
-		g_Log.Error("No data allowed within TYPEDEF",ERR_ENDLINE);
+		g_Log.Error("No data allowed within TYPEDEF",ERR_ENDLINE,1);
 		return 1;
 	}
 	if((g_Symbols.pCurProc)&&(g_Symbols.pCurProc->m_Flags&LF_ABSTRACT))
 	{
-		g_Log.Error("No data allowed within an ABSTRACT proc",ERR_ENDLINE);
+		g_Log.Error("No data allowed within an ABSTRACT proc",ERR_ENDLINE,1);
 		return 1;
 	}
 	if((g_Symbols.pCurClass)&&(g_Symbols.pCurClass->m_Flags&LF_INTERFACE)&&(m_CmdFlags&(CF_VAR|CF_VAR1)))
 	{
-		g_Log.Error("No variables allowed within an INTERFACE",ERR_ENDLINE);
+		g_Log.Error("No variables allowed within an INTERFACE",ERR_ENDLINE,1);
 		return 1;
 	}
 	if(pClass->m_Flags&LF_ABSTRACT)							// abstract class
 	{
-		g_Log.Error("Cannot create an object of an abstract class",ERR_ENDLINE);
+		g_Log.Error("Cannot create an object of an abstract class",ERR_ENDLINE,1);
 		return 1;
 	}
 
 	if((label==NULL)||(*label==0))							// no label provided
 	{
-		g_Log.Error("Cannot create an object (pointer) without a label",ERR_ENDLINE);
+		g_Log.Error("Cannot create an object (pointer) without a label",ERR_ENDLINE,1);
 		return 1;
 	}
 
+	if((g_Symbols.pCurClass)&&(pClass->m_Flags&LF_FORWARD)&&(**pLine!='*'))	// object of forwarded class inside another class
+	{
+		g_Log.Error("Cannot create an object from a FORWARD class",ERR_ENDLINE,1);
+		return 1;
+	}
+	
 	if((m_CmdFlags&CF_LOCAL1)||(m_CmdFlags&CF_GLOBAL1))
 		s1=g_Symbols.ScopeLabel(label,0x05);			// generate decorated name without proc
 	else
@@ -4256,7 +4340,7 @@ int CEngine::InitObject(CClass* pClass, STR* pLine, int inarray)
 	}
 
 	// Initialize constructor arguments
-	if((pClass->m_pMembers==NULL) || !(pConstr=(CProc*)pClass->m_pMembers->Find(pClass->m_Name)))	// find constructor
+	if((pClass->m_pMembers==NULL) || !(pConstr=(CProc*)pClass->m_pMembers->Find("CTOR")))	// find constructor
 		 return 0;											// no constructor
 	
 	if(pChain=pConstr->m_pParams)							// constructor with parameters
@@ -4393,7 +4477,7 @@ int CEngine::NewObject(STR label, STR cmd, STR* pLine)
 		return 1;
 	}
 
-	pConstr=(CProc*)CChain::Find(pClass->m_Name,pClass->m_pMembers);		// find constructor (if any)
+	pConstr=(CProc*)CChain::Find("CTOR",pClass->m_pMembers);		// find constructor (if any)
 				
 	m_NewDel.Reset(3);										// empty special macro
 	s=_strdup(" BLWP @OONEW\n DATA ");						// BLWP @OONEW
@@ -4428,7 +4512,6 @@ int CEngine::DeleteObject(STR label, STR cmd, STR* pLine)
 	STR vinit;
 	STR	s;
 
-	// TODO: issue code to call destructor, clear pointer
 	if(!ptr)
 	{
 		g_Log.Error("Expected syntax: DELETE ptr",ERR_ENDLINE);
@@ -5005,7 +5088,7 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 		{
 			if(res<0x04)									// tolerable, keep going
 			{
-				g_Log.Error("Variable types do not match",ERR_WARNING);
+				g_Log.Error("Variable types do not completely match",ERR_WARNING);
 			}
 			else											// problematic, end line
 			{
@@ -5338,43 +5421,22 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 // PROBLEM: how to init objects placed on stack (declared as variables in a stacked proc) ?
 // PROBLEM: how to init objects that are members of other objects ?
 
-// TODO: decide if non-virtual BL proc should be in v-table
+// TODO: CTOR, DTOR, RTOR
+// TODO: debug STRUCT
+// TODO: structure declaration, complex types (recurrence?)
 
 // TODO: rearrange label flags so user can have private flags in call type
 // TODO: finer distribution of error codes
 
+// TODO: decide if non-virtual BL proc should be in v-table
 // TODO: define OOSTAK in segment commands ?
 // TODO: inner classes ? 
+// TODO: NAMESPACE ?
 
 // TODO: init file with all predefined labels, types, macros, etc.
-
-/*  TODO: commands for classes
-v CLASS
-v INTERFACE
-v IMPLEMENTS
-v ABSTRACT proc or class
-v FINAL proc class or member data
-v PRIVATE
-v PUBLIC 
-v PROTECTED
-v STATIC
-v NEW
-v DELETE
-
-v SUPER
-  FORWARD
-v VIRTUAL
-v FRIEND
-
-Other commands
-v GLOBAL	label accessible from anywhere
-v LOCAL	label accessible from segment
-NAMESPACE ?
+// TODO: Calltype flags: NEAR/FAR, GLOBAL/MEMBER/STATIC, VIRTUAL/FINAL, ADDRESS/REG/REGINC/INDEXED/OFFSET/INDIRECT/OBJECT/PTR, # of arguments?
 
 
- Calltype flags: NEAR/FAR, GLOBAL/MEMBER/STATIC, VIRTUAL/FINAL, ADDRESS/REG/REGINC/INDEXED/OFFSET/INDIRECT/OBJECT/PTR, # of arguments?
-
-*/
 
 
 
