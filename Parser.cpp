@@ -680,8 +680,8 @@ char* CParser::_strcata(CSTR str1, CSTR str2, int del)
 	if(str1) strcat(str,str1);							// concatenate both strings
 	if(str2) strcat(str,str2);
 
-	if(del&0x01) free((void*)str1);						// delete objects if requested
-	if(del&0x02) free((void*)str2);
+	if((del&0x01)&&(str1)) free((void*)str1);			// delete objects if requested
+	if((del&0x02)&&(str2)) free((void*)str2);
 
 	return str;											// return new copy
 }

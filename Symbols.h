@@ -22,7 +22,10 @@ public:
     CProc* pCurProc;		// current procedure
 	CClass* pCurClass;		// current class
 	CMacro* pCurMacro;		// current macro
+	STR	CurNamespace;		// current namespace
+	CChain* pUsing;			// chain of namespaces being used
 	STR CurLine;			// buffer for current line
+
 
     CSymbols();
 	~CSymbols();

@@ -36,15 +36,15 @@ typedef int (CEngine::*PFCT)(STR,STR,STR*);
 CEngine::CEngine()
 {
 	STR Commands[]={"ALIAS","ALIGN","ALLOW","AORG","CALLDEF","CALLER","CEND","CLASS","CLONE","CONST","COPY","CSEG","CTE","DEF","DELETE","DEMAND","DEND","DSEG",
-		"ELIF","ELSE","ELSEIF","END","ENDC","ENDIF","ENDM","ENDP","ENDT","ENUM","EPILOG","EQU","EVEN","FINAL","FLAGS","FORBID","FORWARD","FRIEND","GLOBAL","IF","IMPLEMENTS",
-		"INCLUDE","INTERFACE","LOCAL","MACRO","MOVE","MUTABLE","NEW","OPTIONS","PARAMS","PEND","PRIVATE","PROC","PROCW","PROLOG","PROTECTED","PSEG","PUBLIC","PUTRETVAL",
-		"REF","REQU","RETVAL","RORG","SIZE","SREF","STATIC","STRUCT","TYPEDEF","UNION","USES","VALID","VAR"};
+		"ELIF","ELSE","ELSEIF","END","ENDC","ENDIF","ENDM","ENDN","ENDP","ENDT","ENUM","EPILOG","EQU","EVEN","FINAL","FLAGS","FORBID","FORWARD","FRIEND","GLOBAL","IF","IMPLEMENTS",
+		"INCLUDE","INTERFACE","LOCAL","MACRO","MOVE","MUTABLE","NAMESPACE","NEW","OPTIONS","PARAMS","PEND","PRIVATE","PROC","PROCW","PROLOG","PROTECTED","PSEG","PUBLIC","PUTRETVAL",
+		"REF","REQU","RETVAL","RORG","SIZE","SREF","STATIC","STRUCT","TYPEDEF","UNION","USES","USING","VALID","VAR"};
 // TODO: commands REPEAT WHILE FOR
 
 	PFCT Values[]={Alias,Align,Allow,Aorg,CallDef,Macro,SegEnd,Class,Clone,VarCte,Include,Segment,VarCte,Def,DeleteObject,Demand,SegEnd,Segment,
-		EndBlock,EndBlock,EndBlock,EndBlock,EndClass,EndBlock,EndBlock,EndProc,EndType,Enum,Macro,Equate,Even,VarCte,Enum,Forbid,Forward,Friend,VarCte,Ifs,Implements,
-		Include,Class,VarCte,Macro,Move,VarCte,NewObject,0,Params,SegEnd,VarCte,Proc,Proc,Macro,VarCte,Segment,VarCte,PutRetval,
-		Ref,Equate,Retval,Rorg,Size,Ref,VarCte,Struct,Typdef,Struct,Uses,Valid,VarCte}; 
+		EndBlock,EndBlock,EndBlock,EndBlock,EndClass,EndBlock,EndBlock,EndNamespace,EndProc,EndType,Enum,Macro,Equate,Even,VarCte,Enum,Forbid,Forward,Friend,VarCte,Ifs,Implements,
+		Include,Class,VarCte,Macro,Move,VarCte,Namespace,NewObject,0,Params,SegEnd,VarCte,Proc,Proc,Macro,VarCte,Segment,VarCte,PutRetval,
+		Ref,Equate,Retval,Rorg,Size,Ref,VarCte,Struct,Typdef,Struct,Uses,Using,Valid,VarCte}; 
 
 	m_pTypedef=NULL;												// init member variables
 	m_pMacrobody=NULL;
@@ -59,7 +59,7 @@ CEngine::CEngine()
 	m_InMacro=0;
 	m_CmdFlags=0;
 	
-	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,69);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
+	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,72);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
 
 	STR Macnames[]={"GETRETVAL","IMMEDATA","PASSPARAMS","PUTRETVAL"};
 	CMacro* Macptrs[]={&m_GetRetval,&m_ImmedData,&m_PassParams,&m_PutRetval};
@@ -1013,13 +1013,36 @@ int CEngine::EndBlock(STR label, STR cmd, STR* pLine)
 	if(strcmp(cmd,"END")==0)									// end program
 	{	
 		g_Symbols.Segments.TravelTree(ListObjects);				// generate object initialization list
+		if((g_Symbols.CurNamespace)&&(g_Symbols.CurNamespace[0]))	// namespace not finished
+		{
+			g_Log.Error("ENDN assumed",ERR_WARNING);
+			free(g_Symbols.CurNamespace);
+			g_Symbols.CurNamespace=NULL;
+		}
+		if(g_Symbols.pCurProc)
+		{
+			g_Log.Error("ENDP assumed",ERR_WARNING);
+			EndProc(NULL,NULL,pLine);
+		}
+		if(g_Symbols.pCurClass)
+		{
+			g_Log.Error("ENDC assumed",ERR_WARNING);
+			EndClass(NULL,NULL,pLine);
+		}
+		if(g_Symbols.pCurMacro)
+		{
+			g_Log.Error("ENDM assumed",ERR_WARNING);
+		}
+
 		return 1;
 	}
+
 	if(strcmp(cmd,"ENDIF")==0) return 3;
 	if(strcmp(cmd,"ELSE")==0) return 4;
 	if(strcmp(cmd,"ELSEIF")==0) return 4;						// same as ELSE when IF is true
 	if(strcmp(cmd,"ELIF")==0) return 4;							// synonym
 	return 0;													// should never happen
+
 }
 
 //--------------------------------------------------------
@@ -1957,6 +1980,95 @@ int CEngine::Ifs(STR label, STR cmd, STR* pLine)
 		return 2;											// report true
 	else 
 		return 5;											// report false
+}
+
+//--------------------------------------------------------
+// Defining new namespace	NAMESPACE
+//--------------------------------------------------------
+int CEngine::Namespace(STR label, STR cmd, STR* pLine)
+{
+	STR name;
+
+	if(**pLine!='"') return 0;								// syntax: NAMESPACE "name"
+	(*pLine)++;												// skip the initial "
+	name=GrabLabel(pLine);									// grab label name
+
+	g_Symbols.CurNamespace=_strcata(g_Symbols.CurNamespace,"/",1);
+	g_Symbols.CurNamespace=_strcata(g_Symbols.CurNamespace,name,1);
+	free(name);
+
+	return 0;
+}
+
+//--------------------------------------------------------
+// End of namespace			ENDN
+//--------------------------------------------------------
+int CEngine::EndNamespace(STR label, STR cmd, STR* pLine)
+{
+	STR p;
+	
+	if(g_Symbols.CurNamespace==NULL)						// none started
+	{
+		g_Log.Error("ENDN without matching NAMESPACE",ERR_WARNING);
+		return 0;
+	}
+	p=strrchr(g_Symbols.CurNamespace,'/');					// find last / mark
+	if(p==NULL)												// none found
+	{
+		g_Log.Error("ENDN without matching NAMESPACE",ERR_WARNING);
+		return 0;
+	}
+	p=_strclip(g_Symbols.CurNamespace,p);					// remove last name
+	free(g_Symbols.CurNamespace);							// free current namespace
+	g_Symbols.CurNamespace=p;								// replace with truncated namespace
+	
+	return 0;
+}
+
+//--------------------------------------------------------
+// Use a namespace			USING
+//--------------------------------------------------------
+int CEngine::Using(STR label, STR cmd, STR* pLine)
+{
+	STR s;
+	CChain* pChain=NULL;
+
+	if(**pLine=='~')
+	{
+		(*pLine)++;											// skip the ~
+		s=GrabString(pLine,1);								// grab quoted string
+		if(s[0]!='/')										// relative path
+		{
+			s=_strcata("/",s,2);							// make it absolute
+			s=_strcata(g_Symbols.CurNamespace,s,2);			// relative to current namespace
+		}
+		if(g_Symbols.pUsing)
+		{
+			g_Symbols.pUsing->Remove(s,&g_Symbols.pUsing,0x01,-1);	// remove all occurences, free strings
+		}
+		else
+		{
+			g_Log.Error("Namespace not found",ERR_WARNING);
+		}
+	}
+	else if((**pLine=='0')&&(g_Symbols.pUsing))				// delete all used namaspaces
+	{
+		g_Symbols.pUsing->Purge(0x01);
+		delete(g_Symbols.pUsing);
+		g_Symbols.pUsing=NULL;
+	}
+	else													// add new namespace
+	{
+		s=GrabString(pLine,1);								// grab quoted string
+		if(s[0]!='/')										// relative path
+		{
+			s=_strcata("/",s,2);							// make it absolute
+			s=_strcata(g_Symbols.CurNamespace,s,2);			// relative to current namespace
+		}
+		g_Symbols.pUsing=CChain::Add(s,g_Symbols.pUsing,1);	// add it, no duplicate
+	}
+
+	return 0;												// don't free s, it's used in chain
 }
 
 //--------------------------------------------------------
@@ -5417,11 +5529,12 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 	return 0;
 }
 
+// TODO: CTOR, DTOR, RTOR (change MOVE)
+
 // PROBLEM: for member PROC, variables are common to all objects (i.e. static by default). But space reserved in object data space.
 // PROBLEM: how to init objects placed on stack (declared as variables in a stacked proc) ?
-// PROBLEM: how to init objects that are members of other objects ?
+// PROBLEM: how to init objects that are members of other objects ? Make it illegal ?
 
-// TODO: CTOR, DTOR, RTOR
 // TODO: debug STRUCT
 // TODO: structure declaration, complex types (recurrence?)
 
@@ -5431,7 +5544,6 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 // TODO: decide if non-virtual BL proc should be in v-table
 // TODO: define OOSTAK in segment commands ?
 // TODO: inner classes ? 
-// TODO: NAMESPACE ?
 
 // TODO: init file with all predefined labels, types, macros, etc.
 // TODO: Calltype flags: NEAR/FAR, GLOBAL/MEMBER/STATIC, VIRTUAL/FINAL, ADDRESS/REG/REGINC/INDEXED/OFFSET/INDIRECT/OBJECT/PTR, # of arguments?

@@ -33,6 +33,8 @@ CSymbols::CSymbols()
 	pCurMacro=NULL;
 	m_pLastRef=NULL;
 	pSource=NULL;
+	CurNamespace=NULL;
+	pUsing=NULL;
 	SegNb=2;
 	m_LastAnon=1;
 	Pass=1;
@@ -200,6 +202,12 @@ STR CSymbols::ScopeLabel(STR name, int what)
 		sprintf(buf,"%04X",pCurMacro->m_Invocations);		// append invocation number
 		s=_strcata(s,buf,1);								// label%macroname%invocation or label@proc%macroname%invocation
 	}
+
+	if((CurNamespace)&&(CurNamespace[0]))					// there is a namespace
+	{
+		s=_strcata(s,CurNamespace,1);						// append namespace
+	}
+
 	return s;
 }
 
@@ -212,6 +220,8 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 	STR s2=NULL;
 	STR s3=NULL;
 	STR s4=NULL;
+	STR s=NULL;
+	STR nspace=NULL;
 	STR p;
 	STR p2;
 	char buf[6];
@@ -220,6 +230,7 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 	CAVLnode* pNode=NULL;
 	CLabel* pLabel=NULL;
 	CProc* pProc;
+	CChain* pChain;
 
 	if((Scope==3)&&(pClass==NULL)) Scope=1;					// SUPER always passes class
 	
@@ -297,38 +308,91 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 			s4=_strcata(s4,buf,1);							// label@proc%macroname%invocation (or label:class@proc%macroname%invocation)
 		}
 
-		if(s4) pNode=g_Symbols.Labels.find(s4);				// try to find label@proc%macroname%invocation
-		if(!pNode&&s3) pNode=g_Symbols.Labels.find(s3);		// try to find label%macroname%invocation
-		if(!pNode&&s2&&(Scope!=3)) pNode=g_Symbols.Labels.find(s2);		// try to find label@proc
-		if(pNode) pLabel=(CLabel*)pNode->payload;
-		if(!pLabel&&s2&&(Scope!=5))							// try to find proc param in base class
+		pChain=g_Symbols.pUsing;							// chain of used namespaces (USING instruction)
+		if(CurNamespace)
+			nspace=CurNamespace;							// current namespace
+		else if((pChain)&&(pChain->m_Name))					// no current namespace
 		{
-			if(pClass)
-				pLabel=FindMember(Name,pClass->m_Name,pCurProc->m_Name,LF_PUBLIC|LF_PROTECTED);
-			else if(pCurClass&&pCurProc)
-				pLabel=FindMember(Name,pCurClass->m_Name,pCurProc->m_Name,LF_PUBLIC|LF_PROTECTED);
-
+			nspace=pChain->m_Name;							// first used namespace
+			pChain=pChain->m_pNext;							// don't check it again
 		}
-		if(!pLabel&&s1&&(Scope!=3)) pNode=g_Symbols.Labels.find(s1);	// try to find label or label:class
-		if(pNode) pLabel=(CLabel*)pNode->payload;			// found
-		if(!pLabel&&s1&&(Scope!=5))										// try to find member in class or base classes
+		else nspace=NULL;									// no namespace
+
+		while(1)											// try with current namespace, then all used, then without
 		{
-			if(pClass)
-				pLabel=FindMember(Name,pClass->m_Name,NULL,LF_PUBLIC|LF_PROTECTED);
-			else if(pCurClass)
-				pLabel=FindMember(Name,pCurClass->m_Name,NULL,LF_PUBLIC|LF_PROTECTED);
+			if(s4)											// try to find label@proc%macroname%invocation/namespace
+			{
+				if(s) free(s);
+				s=_strcata(s4,nspace);
+				pNode=g_Symbols.Labels.find(s);				// try to find it in current namespace
+			}
+		
+			if(!pNode&&s3)									// try to find label%macroname%invocation/namespace
+			{
+				if(s) free(s);
+				s=_strcata(s3,nspace);
+				pNode=g_Symbols.Labels.find(s);				// try to find it in current namespace
+			}
+
+			if(!pNode&&s2)									// try to find label@proc/namespace
+			{
+				if(s) free(s);
+				s=_strcata(s2,nspace);
+				pNode=g_Symbols.Labels.find(s);				// try to find it in current namespace
+			}
+
+			if(pNode) pLabel=(CLabel*)pNode->payload;		// found: get label
+
+			if(!pLabel&&s2&&(Scope!=5))						// try to find proc param in base class
+			{
+				if(pClass)
+					pLabel=FindMember(Name,pClass->m_Name,pCurProc->m_Name,LF_PUBLIC|LF_PROTECTED);
+				else if(pCurClass&&pCurProc)
+					pLabel=FindMember(Name,pCurClass->m_Name,pCurProc->m_Name,LF_PUBLIC|LF_PROTECTED);
+			}
+
+			if(!pLabel&&s1&&(Scope!=3))						// try to find label/namespace or label:class/namespace
+			{
+				if(s) free(s);
+				s=_strcata(s1,nspace);
+				pNode=g_Symbols.Labels.find(s);				// try to find it in current namespace
+			}
+
+			if(!pLabel&&pNode) pLabel=(CLabel*)pNode->payload;		// found: get label
+
+			if(!pLabel&&s1&&(Scope!=5))						// try to find member in class or base classes
+			{
+				if(pClass)
+					pLabel=FindMember(Name,pClass->m_Name,NULL,LF_PUBLIC|LF_PROTECTED);
+				else if(pCurClass)
+					pLabel=FindMember(Name,pCurClass->m_Name,NULL,LF_PUBLIC|LF_PROTECTED);
+			}
+			if(pLabel) break;								// found
+
+			if(pChain)
+			{
+				nspace=pChain->m_Name;						// next used namespace
+				pChain=pChain->m_pNext;						// don't check this one again
+			}
+			else											// no more used namespace
+			{
+				if(nspace==NULL) break;						// no namespace already checked: label not found
+				nspace=NULL;
+				continue;									// try without namespace
+			}
 		}
 
 		if(s1) free(s1);									// housekeeping
 		if(s2) free(s2);
 		if(s3) free(s3);
 		if(s4) free(s4);
+		if(s) free(s);
 	}
 
 	// No scope specifier (or found above)
 
 	if(!pLabel) pNode=g_Symbols.Labels.find(Name);			// try without decoration
-	if(pNode) pLabel=(CLabel*)pNode->payload;				// get label ptr
+	if(pNode) pLabel=(CLabel*)pNode->payload;				// get label
 
 	if(pLabel&&pLabel->m_Flags&(LF_REF|LF_SREF))			// ref label
 		m_pLastRef=pLabel;									// remember it (to fix chain)
@@ -423,6 +487,14 @@ void CSymbols::SetPass(int pass)
 	Macros.TravelTree(ResetMacro);							// reset macro invocation counter
 	Calltypes.TravelTree(ResetCalltype);					// reset macro invocation counter inside call typedef
 	Classes.TravelTree(ResetClass);							// reset member offset inside class
+	if(CurNamespace) delete(CurNamespace);					// reset namespace
+	CurNamespace=NULL;
+	if(pUsing)												// reset chain of used namespaces
+	{
+		pUsing->Purge(0x01);								// delete all strings
+		delete(pUsing);										// delete the chain
+		pUsing=NULL;
+	}
 }
 
 //--------------------------------------------------------

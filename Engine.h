@@ -44,6 +44,7 @@ public:
 	int Demand(STR label, STR cmd, STR* pLine);
 	int EndBlock(STR label, STR cmd, STR* pLine);
 	int EndClass(STR label, STR cmd, STR* pLine);
+	int EndNamespace(STR label, STR cmd, STR* pLine);
 	int EndProc(STR label, STR cmd, STR* pLine);
 	int EndType(STR label, STR cmd, STR* pLine);
 	int Enum(STR label, STR cmd, STR* pLine);
@@ -57,6 +58,7 @@ public:
 	int Include(STR label, STR cmd, STR* pLine);
 	int Macro(STR label, STR cmd, STR* pLine);
 	int Move(STR label, STR cmd, STR* pLine);
+	int Namespace(STR label, STR cmd, STR* pLine);
 	int NewObject(STR label, STR cmd, STR* pLine);
 	int Params(STR label, STR cmd, STR* pLine);
 	int Proc(STR label, STR cmd, STR* pLine);
@@ -70,6 +72,7 @@ public:
 	int Struct(STR label, STR cmd, STR* pLine);
 	int Typdef(STR label, STR cmd, STR* pLine);
 	int Uses(STR label, STR keyword, STR* pLine);
+	int Using(STR label, STR keyword, STR* pLine);
 	int Valid(STR label, STR cmd, STR* pLine);
 	int VarCte(STR label, STR cmd, STR* pLine);
 

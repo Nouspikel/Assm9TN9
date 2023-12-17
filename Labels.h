@@ -15,10 +15,12 @@ public:
 class CChain
 {
 public:
+	void Remove(STR Name, CChain** ppParent, int Purge=0, int Nb=0);
 	CChain();									// default constructor
 	CChain(CChain* pLab);						// copy constructor
 	CChain(CLabel* pLab, CChain* pNxt=NULL);	// constructor adding label to chain
 	CChain(char* name, CChain* pNxt=NULL);		// constructor adding string to chain
+	void Purge(int what);						// empty payload
 	~CChain();									// destructor
 	CChain* Add(CLabel* pLab, int where);		// add label to chain
 	static CChain* Add(CLabel* pLab, CChain* Ptr, int where);	// static version, add label to chain

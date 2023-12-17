@@ -382,11 +382,24 @@ CChain::CChain(CChain* pChain)
 }
 
 //--------------------------------------------------------
+// Empty payload, prior to destruction	
+//--------------------------------------------------------
+void CChain::Purge(int what)							// what: flags. 0x01=delete names, 0x02=delete labels
+{
+	if(m_pNext) m_pNext->Purge(what);
+	if(m_pChain) m_pChain->Purge(what);
+
+	if((m_Name)&&(what&0x01)) free(m_Name);
+	if((m_pLabel)&&(what&0x02)) free(m_pLabel);
+}
+
+//--------------------------------------------------------
 // Destructor
 //--------------------------------------------------------
 CChain::~CChain()
 {
 	if(m_pNext) delete (m_pNext);
+	if(m_pChain) delete (m_pChain);
 }
 
 //--------------------------------------------------------
@@ -483,6 +496,54 @@ CChain* CChain::Add(char* name, CChain* Ptr, int where)
 		return new CChain(name);								// create new chain
 	else
 		return Ptr->Add(name,where);							// add to existing chain
+}
+
+//--------------------------------------------------------
+// Remove link from chain
+//--------------------------------------------------------
+void CChain::Remove(STR name, CChain** ppParent, int Purge, int Nb)
+{
+	if((name==NULL)||(ppParent==NULL)) return;					// sanity check
+
+	if(m_pLabel&&(strcmp(m_pLabel->m_Name,name)==0))			// found matching label name	
+	{
+		if(Nb>0)												// occurence not reached
+		{
+			if(m_pNext) m_pNext->Remove(name,&m_pNext,Purge,Nb-1);	// keep looking
+			return;
+		}
+		*ppParent=m_pNext;										// connect parent to child (skip this one)
+		if((Nb<0)&&(m_pNext))									// flag: remove all occurence
+			m_pNext->Remove(name,ppParent,Purge,Nb);			// recursive call
+		m_pNext=NULL;											// so there is no cascade deletion
+		if(Purge&0x02)											// if requested
+		{
+			delete (m_pLabel);									// delete payload
+			m_pLabel=NULL;										// clear ptr
+		}
+		delete(this);											// delete current link
+		return;
+	}
+
+	if(m_Name&&(strcmp(m_Name,name)==0)) 						// string found
+	{
+		if(Nb>0)												// occurence not reached
+		{
+			if(m_pNext) m_pNext->Remove(name,&m_pNext,Purge,Nb-1);	// keep looking
+			return;
+		}
+		*ppParent=m_pNext;										// connect parent to child (skip this one)
+		if((Nb<0)&&(m_pNext))									// flag: remove all occurence
+			m_pNext->Remove(name,ppParent,Purge,Nb);			// recursive call
+		m_pNext=NULL;											// so there is no cascade deletion
+		if(Purge&0x01)											// if requested
+		{
+			delete (m_Name);									// delete payload
+			m_Name=NULL;										// clear ptr
+		}
+		delete(this);											// delete current link
+		return;
+	}
 }
 
 
@@ -585,4 +646,5 @@ int CType::Validate(int val)
 	}
 	return 1;													// ok
 }
+
 
