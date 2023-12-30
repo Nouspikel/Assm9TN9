@@ -105,6 +105,7 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 	CSourcefile Source;
 	CSourcefile* pOldSource;
 	CMacro* pOldMacro, *pMac;
+	CClass* pClass;
 	int ret,falseif=0,trueif=0,doneif=0;
 	int macronumber=m_MacroNumber;
 	char* buf="      ";
@@ -170,14 +171,31 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 			FindSeps(&line," \t");							// skip operands, if any
 			SkipSeps(&line," \t\n");						// skip spaces
 			if(line[0]==';') *line=0; 						// do not include ; comments in macro body
-			if(strcmp(opcode,"ENDM")==0)
+			if((m_InMacro==1)&&(strcmp(opcode,"ENDM")==0))	// regular macro or calltype
 			{
 				m_InMacro=0;								// end of macro body, clear flag
 				m_pMacrobody=NULL;							// clear ptr
 			}
+			else if(((m_InMacro==2)&&(strcmp(opcode,"ENDP")==0))||((m_InMacro==3)&&(strcmp(opcode,"ENDC")==0)))	//  cloning a PROC or a CLASS
+			{
+				if(g_Symbols.Pass<2) m_pMacrobody->AppendLine(old);				// add last line to macro body
+				pMac=m_pMacrobody;							// remember for later
+				m_InMacro=0;								// end of macro body, clear flag
+				m_pMacrobody=NULL;							// clear ptr
+				pMac->Invoke(NULL,NULL);					// invoke it right away
+				if(ret=Parse(pMac,NULL))					// recursive call to process the macro body
+				{											// an error occured
+					if(filename)
+					{
+						g_Symbols.pSource=pOldSource;		// restore parent file ptr (if any)
+						g_Symbols.CurLine=NULL;				// no more current line
+					}
+					return ret;								// return the error code
+				}
+			}
 			else if(g_Symbols.Pass<2)						// only on pass 1
 				m_pMacrobody->AppendLine(old);				// add line to macro body
-			continue;
+			continue;										// next line
 		}
 
 		if(strchr("*\n\r",*line)) continue;					// end mark or comment line, ignore
@@ -271,9 +289,9 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 			DeclareData(label,opcode,pNode->payload,&line);	// process it
 		}
 
-		else if((pNode=g_Symbols.Classes.find(opcode)))		// check if it's a class name
+		else if((pClass=g_Symbols.FindClass(opcode)))		// check if it's a class name	
 		{
-			DeclareObject(label,(CClass*)pNode->payload,&line);	// declare an object
+			DeclareObject(label,pClass,&line);				// declare an object
 		}
 
 		else if((pNode=m_Commands.find(opcode)))			// check if it's an assembler command
@@ -844,7 +862,7 @@ int CEngine::Segment(STR label, STR cmd, STR* pLine)
 	CAVLnode* pNode;
 	CSegment* pSegment, *pDseg;
 	STR Name;
-	int segnb;
+	int segnb,flags;
 
 	SkipSeps(pLine," \t\n");
 	if((**pLine!='"')&&(**pLine!='\''))						// no name provided
@@ -915,8 +933,10 @@ int CEngine::Segment(STR label, STR cmd, STR* pLine)
 		g_Log.Error("Segment end assumed",ERR_WARNING);
 	g_Symbols.pCurSeg=pSegment;
 	
-	SkipSeps(pLine,", \t");									// check for additional parameters
-	if((**pLine=='"')||(**pLine=='\''))						// associated data segment name provided
+	if(**pLine!=',') return 0;								// no more
+	
+	(*pLine)++;												// skip the comma
+	if((**pLine=='"')||(**pLine=='\''))						// associated data segment name provided as quoted string
 	{
 		Name=GrabString(pLine);								// grab quoted string	
 		if((pSegment->m_Flags&0x0F)==SF_DSEG)				// illegal with DSEG				
@@ -955,14 +975,24 @@ int CEngine::Segment(STR label, STR cmd, STR* pLine)
 		pNode=g_Symbols.Segments.find("$DATA");				// default data segment is $DATA 
 		if(pNode&&pNode->payload)
 			pSegment->m_pDataseg=(CSegment*)pNode->payload;	// save it in code segment
+		(*pLine)--;											// back on the comma
 	}
+	else (*pLine)--;
 
 	if(**pLine==',')										// flags provided in declaration
 	{
 		(*pLine)++;											// skip the comma
-		pSegment->m_Flags&=0x000F;							// erase old flags, except segment type
-		pSegment->m_Flags|=EvalExpression(pLine,4,1).Value&0xFFF0;	// replace with new ones
+		flags=EvalExpression(pLine,4,1).Value&0xFFF0;		// grab flags
+		if(flags&0x8000)									// global
+			pSegment->m_Flags&=0x800F;						// erase old flags, except segment type and global
+		else if(flags&0x4000)								// local
+			pSegment->m_Flags&=0x400F;						// erase old flags, except segment type and local
+		else
+			pSegment->m_Flags&=0xC00F;						// erase old flags, except segment type and local/global
+		pSegment->m_Flags|=flags;							// set new flags
 	}
+
+	g_Symbols.isLocal=(((pSegment->m_Flags&0x0F)==SF_CSEG)&&(pSegment->m_Flags&SF_LOCAL));	// set local flag for CSEG only
 
 	return 0;	
 }
@@ -1145,12 +1175,15 @@ int CEngine::Aorg(STR label, STR cmd, STR* pLine)
 //--------------------------------------------------------
 int CEngine::Proc(STR label, STR cmd, STR* pLine)
 {
-	int mode=0;
+	int mode=0,flags=0,islocal,clone;
 	CProc* pProc=NULL;
 	CProc* pProc2=NULL;
 	CProc* pFirst;
 	CClass* pParent;
 	STR name=NULL;
+	STR calltype=NULL;
+	STR procname=NULL;
+	STR old;
 	CValue wregs;
 	CAVLnode* pNode;
 	CMacro* pMac;
@@ -1175,6 +1208,127 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 		if(**pLine==',') (*pLine)++;						// skip comma if any
 	}
 	else mode=LF_BL;
+
+	islocal=g_Symbols.isLocal;								// current status
+	old=*pLine;
+
+	name=GrabLabel(pLine,NULL,1);							// grab calltype name (or NULL)
+	if((name)&&(strcmp(name,"FINAL")!=0)&&(strcmp(name,"VIRTUAL")!=0)&&(strcmp(name,"ABSTRACT")!=0)&&(strcmp(name,"LOCAL")!=0)&&(strcmp(name,"GLOBAL")!=0)&&(strcmp(name,"CLONE")!=0))
+	{
+		calltype=name;										// remember it
+		name=NULL;
+	}
+
+	while(1)												// keywords loop
+	{
+		if(name==NULL)
+		{
+			if(**pLine!=',') break;							// no more
+			(*pLine)++;										// skip the , sign
+			name=GrabLabel(pLine,NULL,1);					// grab next keyword (or NULL)
+			if(name==NULL)
+			{
+				g_Log.Error("Missing PROC qualifier or extra comma",ERR_WARNING);
+				break;										// no more, despite comma
+			}
+		}
+
+		if(strcmp(name,"VIRTUAL")==0)						// virtual proc
+		{
+			if(g_Symbols.pCurClass)
+				flags|=LF_VIRTUAL;
+			else if(g_Symbols.Pass==1)
+				g_Log.Error("Only member functions can be VIRTUAL",ERR_WARNING);		
+		}
+		else if(strcmp(name,"FINAL")==0)					// final proc (cannot be overriden)
+		{
+			if(g_Symbols.pCurClass)
+				flags|=LF_FINAL;
+			else if(g_Symbols.Pass==1)
+				g_Log.Error("Only member functions can be FINAL",ERR_WARNING);		
+		}
+		else if(strcmp(name,"ABSTRACT")==0)					// abstract proc (cannot contain code)
+		{
+				flags|=LF_ABSTRACT;		
+		}
+		else if(strcmp(name,"LOCAL")==0)					// local proc (only visible within segment)
+		{
+			if(!g_Symbols.pCurClass)
+				islocal=1;
+			else if(g_Symbols.Pass==1)						// illegal in a class
+				g_Log.Error("LOCAL not allowed for member functions",ERR_WARNING);		
+		}
+		else if(strcmp(name,"GLOBAL")==0)					// global proc
+		{
+			if(!g_Symbols.pCurClass)
+				islocal=0;
+			else if(g_Symbols.Pass==1)						// illegal in a class
+				g_Log.Error("GLOBAL not allowed for member functions",ERR_WARNING);		
+		}
+		else if(strcmp(name,"CLONE")==0)					// clone proc into a macro 
+		{
+			if(!g_Symbols.pCurClass)
+			{
+				clone=1;
+				if(g_Symbols.pCurMacro)						// we're expanding it
+				{
+					procname=_strndup(g_Symbols.pCurMacro->m_Name,strcspn(g_Symbols.pCurMacro->m_Name,"#"));
+					if(strcmp(procname,label)==0)
+					{
+						islocal=1;							// will be local by definition
+						clone=0;							// not the clone command
+					}
+				}
+				if(clone)
+				{											// start storing it inside a macro
+					if(m_InMacro)
+					{
+						g_Log.Error("Cannot clone inside a macro",ERR_ENDLINE);	// make sure it's not already inside another macro
+						return 1;
+					}
+					if(g_Symbols.pCurSeg==NULL)
+					{
+						g_Log.Error("Cannot clone without a segment",ERR_ENDLINE);	// make sure it's not already inside another macro
+						return 1;
+					}
+					m_InMacro=2;							// remember we're cloning a proc
+					procname=_strcata(label,"#");			// coin macro name
+					procname=_strcata(procname,g_Symbols.pCurSeg->m_Name);
+					if(g_Symbols.Pass<2)					// only create macro on pass 1			
+					{
+						m_pMacrobody=new CMacro;			// create new macro
+						g_Symbols.Macros.insert(procname,(PTR)m_pMacrobody);	// add it to macro tree
+						m_pMacrobody->Declare(procname,NULL);	// no parameters
+						free(procname);
+						procname=_strcata(label," ");		// reconstitute current line
+						procname=_strcata(procname,cmd,1);
+						procname=_strcata(procname," ",1);
+						procname=_strcata(procname,old,1);
+						m_pMacrobody->AppendLine(procname);	// add current line to macro body
+					}
+					else if((pNode=g_Symbols.Macros.find(procname)))		// check if it's a macro
+					{
+						m_pMacrobody=(CMacro*)pNode->payload;	// remember so it can be invoked upon completion
+					}
+					free(procname);
+					free(name);
+					return 0;
+				}
+			}
+			else if(g_Symbols.Pass==1)						// illegal in a class
+				g_Log.Error("Member functions cannot be cloned. Clone the entire class instead.",ERR_WARNING);		
+		}
+
+	else if(g_Symbols.Pass==1)							// unrecognized keyword
+		{
+				g_Log.Error("Unrecognized PROC qualifier",ERR_WARNING);		
+		}
+		free(name);											// reset loop
+		name=NULL;
+	} // while
+
+	g_Symbols.isLocal=islocal;								// adjust status
+	procname=g_Symbols.ScopeLabel(label);					// if local, change name as label"segment
 
 	if(g_Symbols.Pass==1)									// first pass
 	{
@@ -1216,14 +1370,12 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 			if(m_CmdFlags&CF_LOCAL1) pProc->m_Flags|=LF_LOCAL;	// set scope flags
 			else if((m_CmdFlags&CF_LOCAL)&&(!(m_CmdFlags&CF_GLOBAL1))) pProc->m_Flags|=LF_LOCAL;
 			g_Symbols.pCurClass->m_pMembers=CChain::Add(pProc,g_Symbols.pCurClass->m_pMembers,1);	// add as a new member
-			name=_strcata(label,":");
-			name=_strcata(name,g_Symbols.pCurClass->m_Name,1);	// append current class name
-			g_Symbols.Labels.insert(name,(PTR)pProc);		// register as name:class label
-			free(name);
+			procname=g_Symbols.ScopeLabel(label,0x01);		// decorate with class name
+			g_Symbols.Labels.insert(procname,(PTR)pProc);	// register as name:class label
 		}
 		else												// not in a class
 		{
-			pProc=(CProc*)g_Symbols.FindLabel(label);		// see if it already exists 
+			pProc=(CProc*)g_Symbols.FindLabel(procname);	// see if it already exists 
 			if(pProc)										// label should not exist unless forwarded
 			{
 				if(!(pProc->m_Flags&LF_FORWARD)||!(pProc->m_Flags&LF_PROC))
@@ -1235,8 +1387,8 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 			}
 			else
 			{
-				pProc=new CProc(label,mode,g_Symbols.pCurSeg);	// create it with current address in current segment
-				g_Symbols.Labels.insert(label,(PTR)pProc);	// register non-member proc
+				pProc=new CProc(procname,mode,g_Symbols.pCurSeg);	// create it with current address in current segment
+				g_Symbols.Labels.insert(procname,(PTR)pProc);	// register non-member proc
 			}
 			if(mode==LF_BLWP)								// need to insert BLWP vectors
 				g_Symbols.pCurSeg->m_PC+=4;					// make room for 2 data words
@@ -1249,12 +1401,10 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 		if((g_Symbols.pCurClass)&&(g_Symbols.pCurClass->m_Flags&LF_FINAL))
 			pProc->m_Flags|=LF_FINAL;						// all procs in a final class are final
 
-		// Handle calling type
 
-		name=GrabLabel(pLine);								// grab calltype name (if any)
-		if((name)&&(name[0])&&(strcmp(name,"FINAL")!=0)&&(strcmp(name,"VIRTUAL")!=0)&&(strcmp(name,"ABSTRACT")!=0))
+		if(calltype)										// handle calling type
 		{
-			pNode=g_Symbols.Calltypes.find(name);			// see if it exists
+			pNode=g_Symbols.Calltypes.find(calltype);		// see if it exists
 			if(pNode==NULL)
 				g_Log.Error("PROC calling type does not exist",ERR_WARNING);		
 			else
@@ -1268,8 +1418,7 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 					pProc->m_Flags&=~(LF_BL|LF_BLWP|LF_STACKRT);	// remove existing flags
 				pProc->m_Flags|=pProc->m_pCalltype->m_Flags&(LF_BL|LF_BLWP|LF_STACKRT);		// set all flags in calling type
 			}
-			free(name);
-			name=NULL;
+			free(calltype);
 		}
 
 		if((pProc->m_pCalltype!=NULL)&&(pProc->m_pCalltype->m_pCaller!=NULL))	// caller macros
@@ -1280,41 +1429,8 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 			}
 		}
 
-		pProc->m_Flags&=~LF_FORWARD;				// remove the forward flag
-		// Handle keywords (if any)
-
-		if(**pLine==',')									// there is more
-		{
-			(*pLine)++;										// skip the , sign
-			name=GrabLabel(pLine);							// grab keyword
-		}
-
-		if(name&&name[0])
-		{
-			if(strcmp(name,"VIRTUAL")==0)					// virtual function
-			{
-				if(g_Symbols.pCurClass)
-					pProc->m_Flags|=LF_VIRTUAL;
-				else
-					g_Log.Error("Only member functions can be VIRTUAL",ERR_WARNING);		
-			}
-			else if(strcmp(name,"FINAL")==0)				// final function (cannot be overriden)
-			{
-				if(g_Symbols.pCurClass)
-					pProc->m_Flags|=LF_FINAL;
-				else
-					g_Log.Error("Only member functions can be FINAL",ERR_WARNING);		
-			}
-			else if(strcmp(name,"ABSTRACT")==0)				// abstract function (cannot contain code)
-			{
-					pProc->m_Flags|=LF_ABSTRACT;		
-			}
-			else											// unrecognized keyword
-			{
-					g_Log.Error("Unrecognized PROC qualifier",ERR_WARNING);		
-			}
-			free(name);
-		}
+		pProc->m_Flags&=~LF_FORWARD;						// remove the forward flag
+		pProc->m_Flags|=flags;								// add flags from keywords (if any)
 		
 		if(pProc2)											// there is a parent proc
 		{
@@ -1342,8 +1458,8 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 			{
 				for(pParent=g_Symbols.pCurClass->m_pBaseClass,pFirst=NULL;pParent&&pParent->m_pBaseClass;pParent=pParent->m_pBaseClass)	// walk up parent chain
 				{
-					if((pParent->m_pBaseClass)&&(pParent->m_pBaseClass->m_pMembers->Find(name)))	// see if parent contains this proc
-						pFirst=(CProc*)pParent->m_pBaseClass->m_pMembers->Find(name);	// memorize (or overwrite) it
+					if((pParent->m_pBaseClass)&&(pParent->m_pBaseClass->m_pMembers->Find(label)))	// see if parent contains this proc
+						pFirst=(CProc*)pParent->m_pBaseClass->m_pMembers->Find(label);	// memorize (or overwrite) it
 				}
 				if(pFirst)									// parent version exists (most basal one)
 					pProc->m_Value=pFirst->m_Value;			// point to first parent entry in data space
@@ -1368,7 +1484,7 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 		}
 		else												// not in a class
 		{
-			pProc=(CProc*)g_Symbols.FindLabel(label);		// see if it already exists 
+			pProc=(CProc*)g_Symbols.FindLabel(procname);	// see if it already exists 
 			if(!pProc)										// label should exist
 			{
 				g_Log.Error("Proc not found on pass 2",ERR_WARNING);	// should never happen
@@ -1451,6 +1567,12 @@ int CEngine::EndProc(STR label, STR cmd, STR* pLine)
 			} // end of chain of names
 		} // end of chain of chains
 	}
+
+	if(g_Symbols.pCurClass);								// not for member procs
+	else if(g_Symbols.pCurSeg&&(g_Symbols.pCurSeg->m_Flags&SF_LOCAL))		// reset local flag according to segment
+		g_Symbols.isLocal=1;
+	else
+		g_Symbols.isLocal=0;
 
 	g_Symbols.pCurProc=NULL;								// no more current procedure
 	m_CmdFlags&=~CF_ALL;									// clear all command flags
@@ -1644,15 +1766,20 @@ int CEngine::Struct(STR label, STR cmd, STR* pLine)
 		g_Log.Error("No label provided for STRUCT",ERR_CRITICAL);
 		return 1;
 	}
-	
-	pLab=g_Symbols.FindLabel(label,1);						// see if it already exists
+
+	if((m_CmdFlags&CF_LOCAL1)||((m_CmdFlags&CF_LOCAL)&&!(m_CmdFlags&CF_GLOBAL1)))
+		s1=g_Symbols.ScopeLabel(label,0x0D);				// generate local name without proc name
+	else if((m_CmdFlags&CF_GLOBAL1)||((m_CmdFlags&CF_GLOBAL)&&!(m_CmdFlags&CF_LOCAL1)))
+		s1=g_Symbols.ScopeLabel(label,0x15);				// generate global name without proc name
+	else
+		s1=g_Symbols.ScopeLabel(label);						// generate decorated name	
+	pLab=g_Symbols.FindLabel(s1,1);							// see if it already exists
 	if(g_Symbols.Pass==1)									// first pass
 	{
 		if(pLab)											// label should not exist
 			g_Log.Error("Label declared twice",ERR_MISCODE);
 		else
 		{
-			s1=g_Symbols.ScopeLabel(label);					// generate decorated name
 			pLab=DataLabel(s1,NULL);						// check/create it
 			pLab->m_Flags|=LF_STRUCT;						// set flag
 			free(s1);
@@ -2108,7 +2235,13 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 		}
 		else												// label provided
 		{
-			pLabel=g_Symbols.FindLabel(label,5,g_Symbols.pCurClass);			// see if it already exists
+			if((m_CmdFlags&CF_LOCAL1)||((m_CmdFlags&CF_LOCAL)&&!(m_CmdFlags&CF_GLOBAL1)))
+				s1=g_Symbols.ScopeLabel(label,0x0D);		// generate local name without proc name
+			else if((m_CmdFlags&CF_GLOBAL1)||((m_CmdFlags&CF_GLOBAL)&&!(m_CmdFlags&CF_LOCAL1)))
+				s1=g_Symbols.ScopeLabel(label,0x15);		// generate global name without proc name
+			else
+				s1=g_Symbols.ScopeLabel(label);				// generate decorated name
+			pLabel=g_Symbols.FindLabel(s1,5,g_Symbols.pCurClass);			// see if it already exists
 			if(g_Symbols.Pass==1)							// first pass
 			{
 				if(pLabel)									// label should not exist
@@ -2121,10 +2254,6 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 				}
 				else
 				{
-					if((m_CmdFlags&CF_LOCAL1)||(m_CmdFlags&CF_GLOBAL1))
-						s1=g_Symbols.ScopeLabel(label,0x05);	// generate decorated name without proc
-					else
-						s1=g_Symbols.ScopeLabel(label);		// generate decorated name
 					pLabel=DataLabel(s1,pType);				// check/create it
 					free(s1);
 				}
@@ -2982,12 +3111,15 @@ CValue CEngine::ResolveName(STR* pLine, int digits)
 int CEngine::Class(STR label, STR cmd, STR* pLine)
 {
 	CLabel* pLabel;
-	int mode=0;
+	int mode=0,isinterface=0,islocal,clone;
 	CClass* pClass;
-	CClass* pClass2;
+	CClass* pClass2=NULL;
+	CChain* pChain=NULL;
 	STR keyword=NULL;
 	STR baseclass=NULL;
 	STR name=NULL;
+	STR classname=NULL;
+	STR old;
 	CAVLnode* pNode;
 
 	if((m_pTypedef)||(m_pLabel))							// various language checks
@@ -3010,61 +3142,21 @@ int CEngine::Class(STR label, STR cmd, STR* pLine)
 		g_Symbols.pCurProc=NULL;							// exit current procedure
 		m_CmdFlags&=~CF_ALL;								// clear all flags
 	}
-
-	pNode=g_Symbols.Classes.find(label);					// see if it exists 
-	if(g_Symbols.Pass==1)									// first pass
+		
+	old=*pLine;												// remember for clone
+	islocal=g_Symbols.isLocal;								// current status
+	SkipSeps(pLine," \t\n");								// skip spaces
+	while(1)												// parse further keywords
 	{
-		if(pNode)											// class should not exist
-		{
-			pClass=(CClass*)pNode->payload;					// point to it 
-			if(!pClass->m_Flags&LF_FORWARD)
-			{
-				g_Log.Error("Class declared twice",ERR_CRITICAL);		
-				return 1;
-			}
-		}
-		else												// create it
-		{
-			pClass=new CClass(label);						// create class
-			g_Symbols.Classes.insert(label,(PTR)pClass);	// register it
-		}
-		pClass->m_pSegment=g_Symbols.pCurSeg;				// use current segment
-	}
-	else													// second pass
-	{
-		if(!pNode)											// class should exist
-		{
-			g_Log.Error("Class not found on pass 2",ERR_WARNING);	// should never happen
-			return 1;
-		}
-		else
-		{
-			pClass=(CClass*)pNode->payload;					// point to it 
-		}
-	}
-
-	g_Symbols.pCurClass=pClass;								// remember we're in this class declaration
-
-	if(strcmp(cmd,"INTERFACE")==0) 							// shortcut for CLASS INTERFACE
-	{
-		pClass->m_Flags|=LF_INTERFACE;						// set interface flag
-		m_CmdFlags=(m_CmdFlags&~CF_VAR)|CF_CTE|CF_PUBLIC;	// command flags: set CTE and PUBLIC by default
-		return 0;
-	}
-	m_CmdFlags=(m_CmdFlags&~CF_CTE)|CF_VAR|CF_PUBLIC;		// command flags: set VAR and PUBLIC by default
-
-	while(g_Symbols.Pass==1)								// parse further keywords, only on pass 1
-	{
-		SkipSeps(pLine," \t\n");							// skip spaces
 		if(keyword) free(keyword);
-		keyword=GrabLabel(pLine);							// grab next keyword					
-		if((keyword==NULL)||(*keyword==0)) break;			// no more
-
+		keyword=GrabLabel(pLine,NULL,1);					// grab next keyword (or NULL)					
+		if((keyword==NULL)||(keyword[0]==0)) break;			// no more
+	
 		if(strcmp(keyword,"EXTENDS")==0)					// baseclass specified
 		{
 			SkipSeps(pLine," \t\n");						// skip spaces
-			baseclass=GrabLabel(pLine);						// grab baseclass name		
-			if((baseclass==NULL)||(*baseclass==0))			// no base class name
+			baseclass=GrabLabel(pLine,NULL,1);				// grab baseclass name		
+			if(baseclass==NULL)								// no base class name
 			{
 				g_Log.Error("Base class name missing",ERR_WARNING); 
 			}
@@ -3075,13 +3167,11 @@ int CEngine::Class(STR label, STR cmd, STR* pLine)
 					g_Log.Error("Base class not found. Ignored",ERR_WARNING); // does not exist
 				else
 				{
-					pClass2=(CClass*)pNode->payload;
+					pClass2=(CClass*)pNode->payload;		// baseclass found
 					if(pClass2->m_Flags&LF_INTERFACE)
-						g_Log.Error("Base class should not be an interface. Ignored",ERR_WARNING);
-					else
 					{
-						pClass->m_pBaseClass=pClass2;		// use baseclass
-						pClass->m_pSegment=pClass2->m_pSegment;	// must be in same segment
+						g_Log.Error("Base class should not be an interface. Ignored",ERR_WARNING);
+						pClass=NULL;						// forget it
 					}
 				}
 			}
@@ -3101,14 +3191,69 @@ int CEngine::Class(STR label, STR cmd, STR* pLine)
 			else
 				m_CmdFlags|=LF_FINAL;
 		}
+		else if(strcmp(keyword,"LOCAL")==0)
+		{
+			islocal=1;
+		}
+		else if(strcmp(keyword,"GLOBAL")==0)
+		{
+			islocal=0;
+		}
+		else if(strcmp(keyword,"CLONE")==0)
+		{
+			clone=1;
+			if(g_Symbols.pCurMacro)						// we're expanding it
+			{
+				classname=_strndup(g_Symbols.pCurMacro->m_Name,strcspn(g_Symbols.pCurMacro->m_Name,"#"));
+				if(strcmp(classname,label)==0)
+				{
+					islocal=1;							// will be local by definition
+					clone=0;							// not the clone command
+				}
+			}
+			if(clone)
+			{											// start storing it inside a macro
+				if(m_InMacro)
+				{
+					g_Log.Error("Cannot clone inside a macro",ERR_ENDLINE);	// make sure it's not already inside another macro
+					return 1;
+				}
+				if(g_Symbols.pCurSeg==NULL)
+				{
+					g_Log.Error("Cannot clone without a segment",ERR_ENDLINE);	// make sure it's not already inside another macro
+					return 1;
+				}
+				m_InMacro=3;							// remember we're cloning a class
+				classname=_strcata(label,"#");			// coin macro name
+				classname=_strcata(classname,g_Symbols.pCurSeg->m_Name);
+				if(g_Symbols.Pass<2)					// only create macro on pass 1			
+				{
+					m_pMacrobody=new CMacro;			// create new macro
+					g_Symbols.Macros.insert(classname,(PTR)m_pMacrobody);	// add it to macro tree
+					m_pMacrobody->Declare(classname,NULL);	// no parameters
+					free(classname);
+					classname=_strcata(label," ");		// reconstitute current line
+					classname=_strcata(classname,cmd,1);
+					classname=_strcata(classname," ",1);
+					classname=_strcata(classname,old,1);
+					m_pMacrobody->AppendLine(classname);	// add current line to macro body
+				}
+				else if((pNode=g_Symbols.Macros.find(classname)))		// check if it's a macro
+				{
+					m_pMacrobody=(CMacro*)pNode->payload;	// remember so it can be invoked upon completion
+				}
+				free(classname);
+				return 0;
+			}
+		}
 		else if(strcmp(keyword,"IMPLEMENTS")==0)
 		{
 			while(1)										// get list of interfaces implemented
 			{
 				SkipSeps(pLine," \t\n");					// skip spaces
-				name=GrabLabel(pLine);						// grab interface name
-				if((name==NULL)||(name[0]==0)) break;		// no more
-				pNode=g_Symbols.Classes.find(baseclass);	// see if interface exists and check it
+				name=GrabLabel(pLine,NULL,1);				// grab interface name
+				if(name==NULL) break;						// no more
+				pNode=g_Symbols.Classes.find(name);			// see if interface exists and check it
 				if(!pNode)											
 					g_Log.Error("Interface not found. Ignored",ERR_WARNING); // does not exist
 				else
@@ -3117,7 +3262,7 @@ int CEngine::Class(STR label, STR cmd, STR* pLine)
 					if((pLabel->m_Flags&LF_INTERFACE)==0)	// make sure it's an interface
 						g_Log.Error("Not an interface, ignored by IMPLEMENTS",ERR_WARNING);	
 					else
-						pClass->m_pImplements=new CChain(pLabel,pClass->m_pImplements);	// add it to chain
+						pChain=new CChain(pLabel,pChain);	// add it to chain
 				}
 				if(name) free(name);
 				FindSeps(pLine,",");
@@ -3126,18 +3271,82 @@ int CEngine::Class(STR label, STR cmd, STR* pLine)
 		}
 		else if(strcmp(keyword,"INTERFACE")==0)				// CLASS INTERFACE syntax
 		{
-			pClass->m_Flags=LF_INTERFACE|LF_ABSTRACT;		// interface and nothing else
-			pClass->m_pBaseClass=NULL;
-			pClass->m_pImplements=NULL;
-			break;
+			isinterface=1;									// set flag for later
 		}
 		else
 		{
 			g_Log.Error("Illegal keyword in CLASS declaration",ERR_WARNING);
 			break;
 		}
+		if(**pLine==',') (*pLine)++;						// skip the comma
 	}
 	if(keyword) free(keyword);
+
+	g_Symbols.isLocal=islocal;
+	classname=g_Symbols.ScopeLabel(label);					// decorate name if local
+	pNode=g_Symbols.Classes.find(classname);				// see if it exists 
+	if(g_Symbols.Pass==1)									// first pass
+	{
+		if(pNode)											// class should not exist
+		{
+			pClass=(CClass*)pNode->payload;					// point to it 
+			if(!pClass->m_Flags&LF_FORWARD)
+			{
+				g_Log.Error("Class declared twice",ERR_CRITICAL);		
+				return 1;
+			}
+		}
+		else												// create it
+		{
+			pClass=new CClass(classname);					// create class
+			g_Symbols.Classes.insert(classname,(PTR)pClass);	// register it
+		}
+		pClass->m_pSegment=g_Symbols.pCurSeg;				// use current segment
+	}
+	else													// second pass
+	{
+		if(!pNode)											// class should exist
+		{
+			g_Log.Error("Class not found on pass 2",ERR_WARNING);	// should never happen
+			return 1;
+		}
+		else
+		{
+			pClass=(CClass*)pNode->payload;					// point to it 
+		}
+	}
+
+	g_Symbols.pCurClass=pClass;								// remember we're in this class declaration
+
+	if(strcmp(cmd,"INTERFACE")==0) 							// shortcut for CLASS INTERFACE
+		isinterface=1;										// set flag
+
+	if(isinterface)											// class is an interface
+	{
+		pClass->m_Flags=LF_INTERFACE|LF_ABSTRACT;			// set flags 
+		pClass->m_pBaseClass=NULL;							// no base class
+		pClass->m_pImplements=NULL;							// no interface implemented
+		m_CmdFlags=(m_CmdFlags&~CF_VAR)|CF_CTE|CF_PUBLIC;	// command flags: set CTE and PUBLIC by default
+		if(pClass2)
+			g_Log.Error("An INTERFACE cannot extend a base class",ERR_WARNING);
+		if(pChain)
+			g_Log.Error("An INTERFACE cannot implement another",ERR_WARNING);
+		return 0;
+	}
+	m_CmdFlags=(m_CmdFlags&~CF_CTE)|CF_VAR|CF_PUBLIC;		// command flags: set VAR and PUBLIC by default
+
+//	if(g_Symbols.Pass>1) return 0;							// on pass 2 stop here
+
+	if(pClass2)												// baseclass specified
+	{
+		pClass->m_pBaseClass=pClass2;						// use baseclass
+		pClass->m_pSegment=pClass2->m_pSegment;				// must be in same segment
+	}
+
+	if(pChain)												// class implements interface(s)
+	{
+		pClass->m_pImplements=pChain;						// set list of interfaces
+	}
 
 	return 0;
 }
@@ -3174,11 +3383,16 @@ int CEngine::EndClass(STR label, STR cmd, STR* pLine)
 			}
 		}
 		if(g_Symbols.pCurSeg) g_Symbols.pCurClass->m_IniClass=g_Symbols.pCurSeg->m_PC;	// remember end of class
-		s=g_Symbols.ScopeLabel("$INICLASS");				// generate decorated name
+		s=g_Symbols.ScopeLabel("$INICLASS");				// generate decorated name 
 		CodeLabel(s);										// create label pointing here
 		free(s);
 	}
 	
+	if(g_Symbols.pCurSeg&&(g_Symbols.pCurSeg->m_Flags&SF_LOCAL))		// reset local flag according to segment
+		g_Symbols.isLocal=1;
+	else
+		g_Symbols.isLocal=0;
+
 	// Generate v-table initialisation data
 
 	if(g_Symbols.pCurClass->m_pMembers &&(pProc=(CProc*)g_Symbols.pCurClass->m_pMembers->Find("DTOR")))	// find destructor
@@ -3572,6 +3786,7 @@ int CEngine::CallDef(STR label, STR cmd, STR* pLine)
 // Clone a calltype inside another		CLONE
 //
 // Syntax CLONE calltype or CLONE calltype.$EPILOG or CLONE calltype.$EPILOG.cmacroname or clone macroname
+// Syntax CLONE procname,"segmentname" or classname,"segmentname"
 //--------------------------------------------------------
 int CEngine::Clone(STR label, STR cmd, STR* pLine)
 {
@@ -3584,12 +3799,34 @@ int CEngine::Clone(STR label, STR cmd, STR* pLine)
 	CMacro* pNewMac;
 	int flags=0;
 
-	if(g_Symbols.Pass>1) return 0;							// skip it at pass 2
-	if(m_InCalldef==0)	
+	if(m_InCalldef==0)										// CLONE command for proc or classes	
 	{
-		g_Log.Error("CLONE only valid within a CALLDEF",ERR_ENDLINE);		
-		return 1;
+		macname=GrabLabel(pLine);							// grab proc or class name
+		macname=_strcata(macname,"#",1);
+		if(**pLine==',')
+		{
+			(*pLine)++;										// skip the comma
+			subname=GrabString(pLine);						// segment name
+			macname=_strcata(macname,subname,1);			// coin label#segmentname 
+		}
+		else
+			macname=_strcata(macname,"$BLANK",1);			// noname segment
+
+		pNode=g_Symbols.Macros.find(macname);				// check macro exists
+		if(pNode==NULL)
+		{
+			g_Log.Error("Clone not found",ERR_ENDLINE);
+			return 1;
+		}
+		
+		pMac=(CMacro*)pNode->payload;						// get macro ptr
+		pMac->Invoke(NULL,NULL);							// process the invocation
+		return Parse(pMac,NULL);							// recursive call to process the macro body
 	}
+
+	// CLONE within a TYPEDEF
+
+	if(g_Symbols.Pass>1) return 0;							// skip it at pass 2
 	callname=GrabLabel(pLine);								// grab typedef name
 	pNode=g_Symbols.Calltypes.find(callname);				// see if it exists
 	if(pNode==NULL)											// no
@@ -4361,8 +4598,10 @@ int CEngine::DeclareObject(STR label, CClass* pClass,STR* pLine)
 		return 1;
 	}
 	
-	if((m_CmdFlags&CF_LOCAL1)||(m_CmdFlags&CF_GLOBAL1))
-		s1=g_Symbols.ScopeLabel(label,0x05);			// generate decorated name without proc
+	if((m_CmdFlags&CF_LOCAL1)||((m_CmdFlags&CF_LOCAL)&&!(m_CmdFlags&CF_GLOBAL1)))
+		s1=g_Symbols.ScopeLabel(label,0x0D);			// generate local name without proc name
+	else if((m_CmdFlags&CF_GLOBAL1)||((m_CmdFlags&CF_GLOBAL)&&!(m_CmdFlags&CF_LOCAL1)))
+		s1=g_Symbols.ScopeLabel(label,0x15);			// generate global name without proc name
 	else
 		s1=g_Symbols.ScopeLabel(label);					// generate decorated name
 	pLabel=DataLabel(s1,NULL,pClass);					// check/create it
@@ -5278,6 +5517,7 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 		}
 	}
 
+	if((type1==0)&&(pLab1->m_Flags&LF_OBJECT)&&(type2==0)&&(pLab2->m_Flags&LF_OBJECT)&&(pLab1->m_pClass==pLab2->m_pClass)); //TODO
 
 	for(offset=0;offset<size;offset+=grain)					// copy word by word or byte by byte
 	{
@@ -5537,9 +5777,10 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 
 // TODO: debug STRUCT
 // TODO: structure declaration, complex types (recurrence?)
+// TODO: segment-local procs and classes. Clone.
 
 // TODO: rearrange label flags so user can have private flags in call type
-// TODO: finer distribution of error codes
+// TODO: finer distribution of error codes, restrict to pass 1 as parameter
 
 // TODO: decide if non-virtual BL proc should be in v-table
 // TODO: define OOSTAK in segment commands ?

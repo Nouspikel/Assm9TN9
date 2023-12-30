@@ -48,42 +48,6 @@ CTMS9900::CTMS9900()
 	m_Opcodes.create_balanced((STR*)&Opcodes,(PTR*)&Values,0,68);	// preset tree with legal opcodes
 }
 
-/*/--------------------------------------------------------
-// Create/verify a label for a line of code
-//--------------------------------------------------------
-CLabel* CTMS9900::CodeLabel(STR Name)
-{
-	CLabel* pLabel;
-	
-	if(!g_Symbols.pCurSeg)
-	{
-		g_Log.Error("Internal error: no current segment",ERR_WARNING);
-		return NULL;
-	}
-
-	pLabel=g_Symbols.FindLabel(Name,2);						// see if label exists (scope already provided)
-
-	if(g_Symbols.Pass==1)									// pass 1
-	{
-		if(pLabel)											// label aready exists
-			g_Log.Error("Label declared twice",ERR_BENIGN);
-
-		pLabel=new CLabel(Name,g_Symbols.pCurSeg->m_PC,g_Symbols.pCurSeg);	// create a new label with PC value
-		g_Symbols.Labels.insert(Name,(PTR)pLabel);			// register it
-	}
-	else													// pass 2
-	{
-		if(!pLabel)											// label not found
-		{
-			g_Log.Error("Code label not found on pass 2",ERR_WARNING);
-			return NULL;
-		}
-		if(pLabel->m_Value!=g_Symbols.pCurSeg->m_PC)		// value doesn't match pass 1
-			g_Log.Error("Code label has different value on pass 2",ERR_WARNING);
-	}
-	return pLabel;
-}*/
-
 //--------------------------------------------------------
 // Check if opcode exists
 //--------------------------------------------------------

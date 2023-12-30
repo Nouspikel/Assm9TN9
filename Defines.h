@@ -60,6 +60,8 @@
 #define SF_CSEG 2
 #define SF_DSEG 3
 #define SF_AORG 0
+#define SF_LOCAL 0x4000
+#define SF_GLOBAL 0x8000
 
 // Segment numbers
 #define SN_NONE 0x7D

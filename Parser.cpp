@@ -30,13 +30,17 @@ void CParser::FindSeps(STR* pLine, STR seps)
 //--------------------------------------------------------
 // Extract a label name, updating ptr
 //--------------------------------------------------------
-STR CParser::GrabLabel(STR* pLine, STR extra)
+STR CParser::GrabLabel(STR* pLine, STR extra, int noempty)
 {
 	STR Valid = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_$";	// valid label characters
 	STR line=*pLine;										// remember start point
 	STR valid;
 
-	if(strchr("  \t",**pLine)) return _strndup(line,0);		// return empty string			
+	if(strchr("  \t\n",**pLine))
+	{
+		if(noempty) return NULL;							// return null ptr
+		else return _strndup(line,0);						// return empty string			
+	}
 
 	if(extra)
 		valid=_strcata(Valid,extra);
@@ -53,7 +57,8 @@ STR CParser::GrabLabel(STR* pLine, STR extra)
 	if(line==*pLine)
 	{
 		g_Log.Error("Missing label",ERR_ENDLINE);
-		return _strndup(line,0);							// return empty string			
+		if(noempty) return NULL;							// return null ptr
+		else return _strndup(line,0);						// return empty string			
 	}
 
 	return _strndup(line,*pLine-line);						// return valid string (pLine now points to first invalid char)					

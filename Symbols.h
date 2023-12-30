@@ -7,9 +7,11 @@
 class CSymbols
 {
 public:
+	CClass* FindClass(STR Name);
 	int Pass;				// pass number
 	int SegNb;				// next segment number
 	int m_LastAnon;			// last anonymous label so far
+	int isLocal;			// flag: local to segment or global
     CSTRtree Aliases;		// list of aliases
     CSTRtree Macros;		// list of macros
     CSTRtree Labels;		// list of labels
@@ -51,4 +53,6 @@ protected:
 		STR _strndup(const char* str, int n);
 		STR _strclip(const char* str, const char* end);
 
+private:
+	CLabel* SearchNamespace(STR nspace, STR s1, STR s2, STR s3, STR s4, STR Name, int Scope, CClass* pClass);
     };

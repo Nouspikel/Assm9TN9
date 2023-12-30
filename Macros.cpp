@@ -388,7 +388,7 @@ int CMacro::Invoke(STR label, STR params)
 	else
 		m_Label=NULL;
 
-	while(*params)										// grab provided parameters
+	while(params&&(*params))							// grab provided parameters
 	{
 		i=m_Order[n+1];									// get param index in order of appearance
 		if(i==0) break;									// no more declared
