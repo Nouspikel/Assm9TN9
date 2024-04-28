@@ -2,6 +2,7 @@
 #include <fstream.h>
 #include <string.h>
 #include <malloc.h>
+#include <stdio.h>
 #include "Defines.h"
 #include "Trees.h"
 #include "Labels.h"
@@ -24,11 +25,20 @@ extern CLogfile g_Log;
 CObjectfile::CObjectfile()
 {
 	m_pSegment=NULL;
-	m_ModuleName=_strdup("");
-	m_AddCR=1;
-	m_RecLen=0;
 	m_OutsegNb=SN_NONE;
-}
+	m_RecNb=1;
+	m_ModuleName=_strdup("");
+	m_NominalLen=80;
+	m_RecLen=0;
+	m_TagF=1;
+	m_PadRec=0;
+	m_PadChar=' ';
+	m_AddCR=0;
+	m_EndLine=_strdup("\n");
+	m_Compressed=0;
+	m_Numbered=0;
+	m_RecMax=77;
+}	
 
 //--------------------------------------------------------
 // Constructor, with file name
@@ -37,9 +47,9 @@ CObjectfile::CObjectfile(char* filename)
 {
 	m_pSegment=NULL;
 	m_ModuleName=_strdup("");
-	m_AddCR=1;
 	m_RecLen=0;
 	m_OutsegNb=SN_NONE;
+	m_RecNb=1;
 
 	if((m_File)&&(m_File.is_open())) m_File.close();
 		
@@ -69,8 +79,6 @@ int CObjectfile::Open(char* filename)
 	m_pSegment=NULL;
 	if(m_ModuleName) free(m_ModuleName);
 	m_ModuleName=_strdup("");
-	m_AddCR=1;
-	m_RecLen=0;
 	
 	m_File.open(filename,ios::out);
 	if(!m_File)
@@ -86,12 +94,9 @@ int CObjectfile::Open(char* filename)
 //--------------------------------------------------------
 void CObjectfile::Header()
 {
-	CSegment* pPseg;
-	
 	if(g_Symbols.Pass<2) return;									// just in case
 
-	pPseg=(CSegment*)g_Symbols.Segments.find("$PSEG")->payload;		// find PSEG
-	EncodeLabel('0',pPseg->m_Size,m_ModuleName,SN_PSEG);	// declare module name and size of PSEG
+	EncodeLabel('0',g_Symbols.pPSEG->m_Size,m_ModuleName,SN_PSEG);	// declare module name and size of PSEG
 
 	TreeInorder(g_Symbols.Segments.m_pRoot,'M');					// declare all non-zero segments
 }
@@ -377,6 +382,8 @@ void CObjectfile::Encode2Values(char tag, int value1, int value2)
 //--------------------------------------------------------
 void CObjectfile::EncodeLabel(char tag, int value, STR name, int segnum)
 {
+	int i;
+
 	if(g_Symbols.pCurSeg->m_PC&0x0001)						// uneven address/offset
 		EncodeByte(0,SN_NONE);								// encode last byte plus a zero byte	
 
@@ -435,13 +442,16 @@ void CObjectfile::EncodeLabel(char tag, int value, STR name, int segnum)
 	case ':':												// end of file 
 		NextRec(0,80);
 		OutputTag(tag);
-		OutputString(name,77);								// 80 chars minus tag and end-of-line
-		if(m_AddCR) 
-			m_File.put('\n');								// add end-of-line (2 bytes)
+		if(m_Numbered&&!m_Compressed)
+			OutputString(name,m_RecMax+4);					// this line is not numbered, so 4 more chars to pad
 		else
+			OutputString(name,m_RecMax);					// 80 chars minus tag and end-of-line
+		if(m_AddCR)											// add endline sequence
 		{
-			m_File.put(' ');								// or just two more spaces
-			m_File.put(' ');
+			if(m_EndLine[0]==0)								// in case we want to add 0x00
+				m_File.put('\0');							// put char 0 and skip the for loop
+			for(i=0;m_EndLine[i];i++)
+				m_File.put(m_EndLine[i]);					// add endline sequence
 		}
 		break;		
 	}
@@ -453,28 +463,42 @@ void CObjectfile::EncodeLabel(char tag, int value, STR name, int segnum)
 void CObjectfile::NextRec(int bytes, int chars)
 {
 	int i;
+	char buf[18];
 
 	if(m_Compressed)
 	{
-		if(m_RecLen+bytes+chars+3<80) return;				// room enough
+		if(m_RecLen+bytes+chars<m_RecMax) return;			// room enough
 	}
 	else
 	{
-		if(m_RecLen+(2*bytes)+chars+3<80) return;			// room enough
+		if(m_RecLen+(2*bytes)+chars<m_RecMax) return;		// room enough
 	}
 
-	m_File.put('F');										// write F tag (end-of-record)  TODO: make this optional
-//	for(i=m_RecLen+1;i<78;i++)								// fill the rest with spaces
-//		m_File.put(' ');
-	if(m_AddCR) 
-		m_File.put('\n');									// add end-of-line (2 bytes)
-	else
+	if(m_TagF) 
+		m_File.put('F');									// write F tag (end-of-record mark)  
+
+	if(m_PadRec)
 	{
-//		m_File.put(' ');									// or just two more spaces
-//		m_File.put(' ');
+		for(i=m_RecLen;i<m_RecMax;i++)						// pad the rest of the record
+			m_File.put(m_PadChar);							// using padding char (normally space)
+	}
+
+	if(m_Numbered&&!m_Compressed)							// add record number at end of line (uncompressed only)
+	{
+		sprintf(buf, "%04d",m_RecNb);						// encode as a decimal number
+		OutputString(buf,4);								// output a 4-digit decimal number
+	}
+
+	if(m_AddCR)												// add endline sequence
+	{
+		if(m_EndLine[0]==0)									// in case we want to add 0x00
+			m_File.put('\0');								// put char 0 and skip the for loop
+		for(i=0;m_EndLine[i];i++)
+			m_File.put(m_EndLine[i]);						// add endline sequence
 	}
 
 	m_RecLen=0;												// start new record
+	m_RecNb++;												// count it
 
 	if(chars==0)											// not a label, we're isuing code
 		EncodePC(m_OutsegNb);								// start next record with address in current segment
@@ -528,8 +552,39 @@ void CObjectfile::OutputString(STR str, int size)
 }
 
 
+//--------------------------------------------------------
+// Close output file
+//--------------------------------------------------------
 void CObjectfile::Close()
 {
 	m_File.close();
 	if(m_ModuleName) free(m_ModuleName);
+}
+
+//--------------------------------------------------------
+// Set record format and end-of-line sequence
+//--------------------------------------------------------
+void CObjectfile::SetFormat(int reclen, int compressed, int tagF, int padrec, int padchar, int numbered, int addcr, STR endline)
+{
+	if(reclen>0) m_NominalLen=reclen;						// modify parameters to modify (-1 means no change)
+	if(compressed>0) m_Compressed=(compressed!=0);
+	if(tagF>0) m_TagF=(tagF!=0);
+	if(padrec>0) m_PadRec=(padrec!=0);
+	if(padchar>0) m_PadChar=(char)(padchar&0xFF);
+	if(numbered>0) m_Numbered=(numbered!=0);
+	if(addcr>0) m_AddCR=(addcr!=0);
+	if(endline!=NULL)										// NULL means no change
+	{
+		free(m_EndLine);
+		m_EndLine=_strdup(endline);
+	}
+
+	m_RecMax=m_NominalLen;									// calculate available space in record
+	if(m_TagF) m_RecMax--;									// count 1 byte for tag F
+	if(m_Numbered&&!m_Compressed) m_RecMax-=4;				// room for 4-digit record number (only in uncompressed mode)
+	if(m_AddCR)												// end-of-line mark
+	{
+		if(m_EndLine[0]) m_RecMax--;						// 1 byte for 0x00 char
+		m_RecMax-strlen(m_EndLine);							// otherwise, length of endline string
+	}
 }

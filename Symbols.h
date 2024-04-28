@@ -27,11 +27,13 @@ public:
 	STR	CurNamespace;		// current namespace
 	CChain* pUsing;			// chain of namespaces being used
 	STR CurLine;			// buffer for current line
-
+    CSegment* pPSEG;		// $PSEG segment
+	int m_Initialized;		// init flag: 0= not yet, 1= done, -1=never
 
     CSymbols();
 	~CSymbols();
     void Init();
+	void IsInit();
 	void SetPass(int pass);
 	STR NextAnonym();
 	STR PrevAnonym();

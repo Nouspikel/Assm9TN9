@@ -46,11 +46,9 @@ CSymbols::CSymbols()
 //--------------------------------------------------------
 void CSymbols::Init()
 {
-    // Create default aliases
-	STR Aliasnames[]={"NOP","R0","R1","R10","R11","R12","R13","R14","R15","R2","R3","R4","R5","R6","R7","R8","R9","RT","TEXT"};
-	STR Aliasvals[]={"DATA >1000","0","1","10","11","12","13","14","15","2","3","4","5","6","7","8","9","DATA >045B","CHAR[]"};
+	CType* pType;
 
-	Labels.TravelTree(DeleteLabel);										// in case we reset: destroy existing tables
+	Labels.TravelTree(DeleteLabel);							// in case we reset: destroy existing tables
 	Types.TravelTree(DeleteType);
 	Segments.TravelTree(DeleteSegment);
 	Aliases.destroy((CAVLnode*)TREE_ROOT);
@@ -58,27 +56,13 @@ void CSymbols::Init()
 	Types.destroy((CAVLnode*)TREE_ROOT);
 	Segments.destroy((CAVLnode*)TREE_ROOT);
 
-	// Create default aliases
-	Aliases.create_balanced((STR*)&Aliasnames,(PTR*)&Aliasvals,0,16);
 
-	// Create default data types
-	CType* pType;
-	pType=new CType("DATA",2,2);
+	pType=new CType("PROC",2,2);							// create default data types	
 	Types.insert(pType->m_Name,(PTR)pType);
-	pType=new CType("BYTE",1,1);
-	Types.insert(pType->m_Name,(PTR)pType);
-	pType=new CType("TEXT",1,1,TF_TEXT,TF_NUM);
-	Types.insert(pType->m_Name,(PTR)pType);
-	pType=new CType("WORD",2,2,TF_NUM,TF_SIGNED|TF_TEXT);
-	Types.insert(pType->m_Name,(PTR)pType);
-	pType=new CType("INT",2,2,TF_NUM|TF_SIGNED,TF_TEXT);
-	Types.insert(pType->m_Name,(PTR)pType);
-	pType=new CType("PROC",2,2);
-	Types.insert(pType->m_Name,(PTR)pType);
+	
+	CSegment* pSeg;											// create default segments
 
-	// Create default segments
-	CSegment* pSeg;
-	pCurSeg=pSeg=new CSegment("$PSEG",SF_PSEG,SN_PSEG);
+	pPSEG=pCurSeg=pSeg=new CSegment("$PSEG",SF_PSEG,SN_PSEG);
 	Segments.insert(pSeg->m_Name,(PTR)pSeg);
 	pSeg=new CSegment("$DATA",SF_DSEG,SN_DATA);
 	Segments.insert(pSeg->m_Name,(PTR)pSeg);
@@ -92,7 +76,40 @@ void CSymbols::Init()
 	pCurMacro=NULL;
 	pSource=NULL;
 	m_LastAnon=0;
+	m_Initialized=0;										// not initialized yet
 }
+
+//--------------------------------------------------------
+// Optional initialization
+//--------------------------------------------------------
+void CSymbols::IsInit()
+{
+	if(m_Initialized!=0) return;
+
+    // Create default aliases
+	STR Aliasnames[]={"NOP","R0","R1","R10","R11","R12","R13","R14","R15","R2","R3","R4","R5","R6","R7","R8","R9","RT","TEXT"};
+	STR Aliasvals[]={"DATA >1000","0","1","10","11","12","13","14","15","2","3","4","5","6","7","8","9","DATA >045B","CHAR[]"};
+
+	Aliases.create_balanced((STR*)&Aliasnames,(PTR*)&Aliasvals,0,16);
+
+	// Create default data types
+	CType* pType;
+	pType=new CType("DATA",2,2);
+	Types.insert(pType->m_Name,(PTR)pType);
+	pType=new CType("BYTE",1,1);
+	Types.insert(pType->m_Name,(PTR)pType);
+	pType=new CType("TEXT",0,1,TF_TEXT,TF_NUM);
+	Types.insert(pType->m_Name,(PTR)pType);
+	pType=new CType("CHAR",1,1,TF_TEXT,TF_NUM);
+	Types.insert(pType->m_Name,(PTR)pType);
+	pType=new CType("WORD",2,2,TF_NUM,TF_SIGNED|TF_TEXT);
+	Types.insert(pType->m_Name,(PTR)pType);
+	pType=new CType("INT",2,2,TF_NUM|TF_SIGNED,TF_TEXT);
+	Types.insert(pType->m_Name,(PTR)pType);
+
+	m_Initialized=1;										// don't do it again
+}
+
 
 //--------------------------------------------------------
 // Destructor
@@ -103,6 +120,7 @@ CSymbols::~CSymbols()
 	Types.TravelTree(DeleteType);
 	Segments.TravelTree(DeleteSegment);
 }
+
 
 //--------------------------------------------------------
 // Callback functions for destruction/modification of objects linked in a tree
@@ -174,6 +192,8 @@ STR CSymbols::ScopeLabel(STR name, int what)				// what flag: 0x01=class, 0x02=p
 {
 	STR s=NULL;
 	char buf[6];
+
+	if((name==NULL)||(name[0]==0)) return NULL;				// safety check
 
 	if(strcmp(name,"$$")==0)								// anonymous label
 	{
@@ -594,7 +614,7 @@ CLabel* CSymbols::FindMember(STR member, STR classname, STR procname, int flags)
 
 			if((pLab->m_Flags&flags)==0)					// check if access mode ok
 			{
-				if((g_Symbols.pCurProc==NULL)||(!pClass->IsFriend(g_Symbols.pCurProc->m_Name)))
+				if((g_Symbols.pCurProc==NULL)||(g_Symbols.pCurClass==NULL)||((g_Symbols.pCurClass!=pClass)&&(!pClass->IsFriend(g_Symbols.pCurProc->m_Name))))
 				{
 					g_Log.Error("Accessing PROTECTED or PRIVATE member not allowed",ERR_WARNING);
 					pLab=NULL;									// no: forget it
@@ -610,5 +630,6 @@ CLabel* CSymbols::FindMember(STR member, STR classname, STR procname, int flags)
 	}
 	return NULL;											// not found
 }
+
 
 

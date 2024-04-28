@@ -39,7 +39,8 @@ CLabel::CLabel()
 	m_pMembers=NULL;
 	m_pSegment=NULL;
 	m_pCalltype=NULL;
-	m_Value=m_Flags=m_Size=0;	
+	m_Value=m_Flags=m_Size=0;
+	m_Dim[0]=m_Dim[1]=m_Dim[2]=m_Dim[3]=0;
 }
 
 //--------------------------------------------------------
@@ -56,6 +57,7 @@ CLabel::CLabel(STR name, CType* pType, CSegment* pSegment)
 	m_pCalltype=NULL;
 	m_pMembers=NULL;
 	m_pSegment=pSegment;
+	m_Dim[0]=m_Dim[1]=m_Dim[2]=m_Dim[3]=0;
 }
 
 //--------------------------------------------------------
@@ -72,6 +74,7 @@ CLabel::CLabel(STR name, CClass* pClass, CSegment* pSegment)
 	m_pCalltype=NULL;
 	m_pMembers=NULL;
 	m_pSegment=pSegment;
+	m_Dim[0]=m_Dim[1]=m_Dim[2]=m_Dim[3]=0;
 }
 
 
@@ -88,6 +91,7 @@ CLabel::CLabel(STR name, int value, CSegment* pSegment, CType* pType, CClass* pC
 	m_Size=0;
 	m_pCalltype=NULL;
 	m_pMembers=NULL;
+	m_Dim[0]=m_Dim[1]=m_Dim[2]=m_Dim[3]=0;
 	if(pClass)
 		m_Flags=LF_OBJECT;
 	else
@@ -113,6 +117,22 @@ void CLabel::Create(STR name, CType* pType, int size, int flags, CSegment* pSegm
 	m_Size=size;
 	m_Flags=flags;
 	m_pSegment=pSegment;
+}
+
+//--------------------------------------------------------
+// Check if data labels are compatible (this label is recipient, pLab is source)
+//--------------------------------------------------------
+int CLabel::Compat(CLabel* pLab)
+{
+	int flags;
+
+	if((!m_pType)||(!pLab->m_pType)) return -1;					// can't tell
+
+	flags=m_pType->Compat(pLab->m_pType);						// check if types are compatible
+	if(m_Size>pLab->m_Size) flags|=0x02;						// size too big
+	else if(m_Size<pLab->m_Size) flags|=0x40;					// size too small
+
+	return flags;
 }
 
 ///////////////////////////////////////////////////////////
@@ -274,6 +294,43 @@ int CType::Compat(CType* pType)
 	return flags;
 }
 
+
+//--------------------------------------------------------
+// Check if value is in range
+//--------------------------------------------------------
+int CType::Validate(int val)
+{
+	if(m_Step==0) return 1;										// not checkable (limits not set)
+
+	if(m_Step>0)												// check integer
+	{
+		if(m_Min<m_Max)
+		{
+			if((val<m_Min)||(val>=m_Max)) return 0;				// out of range
+			if((val-m_Min)%m_Step!=0) return 0;					// not on a step
+		}
+		else
+		{
+			if((val<m_Max)||(val>=m_Min)) return 0;				// out of range
+			if((m_Min-val)%m_Step!=0) return 0;					// not on a step
+		}
+	}
+	else														// check flags
+	{
+		if(m_Min<m_Max)
+		{
+			if((val<m_Min)||(val>=m_Max)) return 0;				// out of range
+		}
+		else
+		{
+			if((val<m_Max)||(val>=m_Min)) return 0;				// out of range
+		}
+		if(val&~(-m_Step))	return 0;							// illegal bit set
+	}
+	return 1;													// ok
+}
+
+
 ///////////////////////////////////////////////////////////
 // CSegment class
 ///////////////////////////////////////////////////////////
@@ -321,7 +378,9 @@ CSegment::CSegment(STR name, int flags, int number)
 // CChain class
 ///////////////////////////////////////////////////////////
 // Implements a chain of CChain objects. Each points to a label or to a string, depending on the type of chain
-//
+// It can also be a chain of chains, but the Find function does not search this type.
+// Optionally, an interger value can be included in the payload
+
 //--------------------------------------------------------
 // Default constructor
 //--------------------------------------------------------
@@ -331,28 +390,31 @@ CChain::CChain()
 	m_pLabel=NULL;
 	m_Name=NULL;
 	m_pChain=NULL;
+	m_Option=0;
 }
 
 //--------------------------------------------------------
 // Constructor inserting in front of (sub)chain
 //--------------------------------------------------------
-CChain::CChain(CLabel* pLab, CChain* pNxt)
+CChain::CChain(CLabel* pLab, CChain* pNxt, int optional)
 {
 	m_pNext=pNxt;
 	m_pLabel=pLab;
 	m_Name=NULL;
 	m_pChain=NULL;
+	m_Option=optional;
 }
 
 //--------------------------------------------------------
 // Constructor with name instead of label
 //--------------------------------------------------------
-CChain::CChain(char* name, CChain* pNxt)
+CChain::CChain(char* name, CChain* pNxt, int optional)
 {
 	m_pNext=pNxt;
 	m_Name=name;
 	m_pLabel=NULL;
 	m_pChain=NULL;
+	m_Option=optional;
 }
 
 
@@ -375,6 +437,7 @@ CChain::CChain(CChain* pChain)
 		else if(pChain->m_Name)
 			pNew=new CChain(pChain->m_Name);
 		else break;										// should never happen
+		m_Option=pChain->m_Option;
 		
 		pOld->m_pNext=pNew;
 		pOld=pNew;
@@ -405,7 +468,7 @@ CChain::~CChain()
 //--------------------------------------------------------
 // Add link to chain. Where: 0=at start, -1=at end, 1=alphabetic no duplicate, 2=alphabetic duplicate ok
 //--------------------------------------------------------
-CChain* CChain::Add(CLabel* pLab, int where)
+CChain* CChain::Add(CLabel* pLab, int where, int optional)
 {
 	int b;
 
@@ -413,14 +476,14 @@ CChain* CChain::Add(CLabel* pLab, int where)
 
 	if(where==0)												// at start
 	{
-		return new CChain(pLab,this);							// return new start of chain
+		return new CChain(pLab,this,optional);					// return new start of chain
 	}
 	else if(where==-1)											// at end
 	{
 		if(m_pNext!=NULL)										// move to end
-			m_pNext->Add(pLab,where);							// next link
+			m_pNext->Add(pLab,where,optional);					// next link
 		else
-			m_pNext=new CChain(pLab);							// add here, with no more links
+			m_pNext=new CChain(pLab,NULL,optional);				// add here, with no more links
 	}
 	else if(where<=2)											// in aphanumric order
 	{
@@ -431,9 +494,9 @@ CChain* CChain::Add(CLabel* pLab, int where)
 			if((b==0)&&(where==1)) return this;					// no duplicates allowed: do not insert
 			
 			if((m_pNext==NULL)||(b>=0))
-				m_pNext=new CChain(pLab,m_pNext);				// insert here, keep rest of chain if any
+				m_pNext=new CChain(pLab,m_pNext,optional);		// insert here, keep rest of chain if any
 			else	
-				m_pNext->Add(pLab,where);						// keep walking the chain
+				m_pNext->Add(pLab,where,optional);				// keep walking the chain
 		}
 	}
 	return this;												// return start of chain
@@ -442,18 +505,18 @@ CChain* CChain::Add(CLabel* pLab, int where)
 //--------------------------------------------------------
 // Static version that can be called with a NULL ptr
 //--------------------------------------------------------
-CChain* CChain::Add(CLabel* pLab, CChain* Ptr, int where)
+CChain* CChain::Add(CLabel* pLab, CChain* Ptr, int where, int optional)
 {
 	if(Ptr==NULL)												// empty chain
 		return new CChain(pLab);								// create new chain
 	else
-		return Ptr->Add(pLab,where);							// add to existing chain
+		return Ptr->Add(pLab,where,optional);					// add to existing chain
 }
 
 //--------------------------------------------------------
 // Ditto with a string passed instead of a label
 //--------------------------------------------------------
-CChain* CChain::Add(char* name, int where)
+CChain* CChain::Add(char* name, int where, int optional)
 {
 	int b;
 
@@ -461,14 +524,14 @@ CChain* CChain::Add(char* name, int where)
 
 	if(where==0)												// at start
 	{
-		return new CChain(name,this);							// return new start of chain
+		return new CChain(name,this,optional);					// return new start of chain
 	}
 	else if(where==-1)											// at end
 	{
 		if(m_pNext!=NULL)										// move to end
-			m_pNext->Add(name,where);							// next link
+			m_pNext->Add(name,where,optional);					// next link
 		else
-			m_pNext=new CChain(name);							// add here, with no more links
+			m_pNext=new CChain(name,NULL,optional);				// add here, with no more links
 	}
 	else if(where<=2)											// in aphanumric order
 	{
@@ -479,10 +542,12 @@ CChain* CChain::Add(char* name, int where)
 			if((b==0)&&(where==1)) return this;					// no duplicates allowed: do not insert
 			
 			if((m_pNext==NULL)||(b>=0))
-				m_pNext=new CChain(name,m_pNext);				// insert here, keep rest of chain if any
+				m_pNext=new CChain(name,m_pNext,optional);		// insert here, keep rest of chain if any
 			else	
-				m_pNext->Add(name,where);						// keep walking the chain
+				m_pNext->Add(name,where,optional);				// keep walking the chain
 		}
+		else
+			m_Name=_strdup(name);								// save name 
 	}
 	return this;												// return start of chain
 }
@@ -490,12 +555,12 @@ CChain* CChain::Add(char* name, int where)
 //--------------------------------------------------------
 // Static version
 //--------------------------------------------------------
-CChain* CChain::Add(char* name, CChain* Ptr, int where)
+CChain* CChain::Add(char* name, CChain* Ptr, int where, int optional)
 {
 	if(Ptr==NULL)												// empty chain
-		return new CChain(name);								// create new chain
+		return new CChain(name,NULL,optional);					// create new chain
 	else
-		return Ptr->Add(name,where);							// add to existing chain
+		return Ptr->Add(name,where,optional);					// add to existing chain
 }
 
 //--------------------------------------------------------
@@ -595,56 +660,4 @@ CLabel* CChain::Find(STR name, CChain* Ptr)
 	if(Ptr==NULL) return NULL;
 	else return Ptr->Find(name);
 }
-
-//--------------------------------------------------------
-// Check if data labels are compatible (this label is recipient, pLab is source)
-//--------------------------------------------------------
-int CLabel::Compat(CLabel* pLab)
-{
-	int flags;
-
-	if((!m_pType)||(!pLab->m_pType)) return -1;					// can't tell
-
-	flags=m_pType->Compat(pLab->m_pType);						// check if types are compatible
-	if(m_Size>pLab->m_Size) flags|=0x02;						// size too big
-	else if(m_Size<pLab->m_Size) flags|=0x40;					// size too small
-
-	return flags;
-}
-
-//--------------------------------------------------------
-// Check if value is in range
-//--------------------------------------------------------
-int CType::Validate(int val)
-{
-	if(m_Step==0) return 1;										// not checkable (limits not set)
-
-	if(m_Step>0)												// check integer
-	{
-		if(m_Min<m_Max)
-		{
-			if((val<m_Min)||(val>=m_Max)) return 0;				// out of range
-			if((val-m_Min)%m_Step!=0) return 0;					// not on a step
-		}
-		else
-		{
-			if((val<m_Max)||(val>=m_Min)) return 0;				// out of range
-			if((m_Min-val)%m_Step!=0) return 0;					// not on a step
-		}
-	}
-	else														// check flags
-	{
-		if(m_Min<m_Max)
-		{
-			if((val<m_Min)||(val>=m_Max)) return 0;				// out of range
-		}
-		else
-		{
-			if((val<m_Max)||(val>=m_Min)) return 0;				// out of range
-		}
-		if(val&~(-m_Step))	return 0;							// illegal bit set
-	}
-	return 1;													// ok
-}
-
 

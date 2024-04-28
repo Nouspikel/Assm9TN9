@@ -50,6 +50,7 @@ STR CParser::GrabLabel(STR* pLine, STR extra, int noempty)
 	if(!strchr(valid+10,**pLine))							// invalid first char (must be A-Z or _ or extra)
 	{
 		g_Log.Error("Invalid character in label name",ERR_ENDLINE);
+		**pLine=0;											// force stop
 		return _strndup(line,0);							// return empty string			
 	}
 	

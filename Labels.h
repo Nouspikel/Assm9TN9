@@ -18,14 +18,14 @@ public:
 	void Remove(STR Name, CChain** ppParent, int Purge=0, int Nb=0);
 	CChain();									// default constructor
 	CChain(CChain* pLab);						// copy constructor
-	CChain(CLabel* pLab, CChain* pNxt=NULL);	// constructor adding label to chain
-	CChain(char* name, CChain* pNxt=NULL);		// constructor adding string to chain
+	CChain(CLabel* pLab, CChain* pNxt=NULL, int optional=0);	// constructor adding label to chain
+	CChain(char* name, CChain* pNxt=NULL, int optional=0);		// constructor adding string to chain
 	void Purge(int what);						// empty payload
 	~CChain();									// destructor
-	CChain* Add(CLabel* pLab, int where);		// add label to chain
-	static CChain* Add(CLabel* pLab, CChain* Ptr, int where);	// static version, add label to chain
-	CChain* Add(char* name, int where);			// add string to chain
-	static CChain* Add(char* name, CChain* Ptr, int where);		// static version, add name to chain
+	CChain* Add(CLabel* pLab, int where, int optional=0);		// add label to chain
+	static CChain* Add(CLabel* pLab, CChain* Ptr, int where, int optional=0);	// static version, add label to chain
+	CChain* Add(char* name, int where, int optional=0);			// add string to chain
+	static CChain* Add(char* name, CChain* Ptr, int where, int optional=0);		// static version, add name to chain
 	CChain* AddChain();							// add parallel chain (chain of chains)
 	static CChain* AddChain(CChain* Ptr);				// static version, add parallel chain
 	CLabel* Find(STR name);						// find label or string by name
@@ -35,6 +35,7 @@ public:
 	CLabel *m_pLabel;		// payload: label ptr
 	char* m_Name;			// payload: string ptr
 	CChain* m_pChain;		// payload: chain ptr (chain of chains)
+	int	m_Option;			// payload: optional value
 };
 
 class CSegment
@@ -135,6 +136,7 @@ public:
 	CChain* m_pImplements;	// list of implemented interfaces
 	CChain* m_pFriends;		// list of friend functions
 	CChain* m_pMembers;		// list of member procs
+	CChain m_Objects;		// list of objects to initialize
 	int	m_IniClass;			// PC address of v-tab init data
 };
 

@@ -37,14 +37,18 @@ CEngine::CEngine()
 {
 	STR Commands[]={"ALIAS","ALIGN","ALLOW","AORG","CALLDEF","CALLER","CEND","CLASS","CLONE","CONST","COPY","CSEG","CTE","DEF","DELETE","DEMAND","DEND","DSEG",
 		"ELIF","ELSE","ELSEIF","END","ENDC","ENDIF","ENDM","ENDN","ENDP","ENDT","ENUM","EPILOG","EQU","EVEN","FINAL","FLAGS","FORBID","FORWARD","FRIEND","GLOBAL","IF","IMPLEMENTS",
-		"INCLUDE","INTERFACE","LOCAL","MACRO","MOVE","MUTABLE","NAMESPACE","NEW","OPTIONS","PARAMS","PEND","PRIVATE","PROC","PROCW","PROLOG","PROTECTED","PSEG","PUBLIC","PUTRETVAL",
+		"INCLUDE","INTERFACE","LOCAL","MACRO","MOVE","MUTABLE","NAMESPACE","NEW","OPTIONS","PARAMS","PEND","PRAGMA","PRIVATE","PROC","PROCW","PROLOG","PROTECTED","PSEG","PUBLIC","PUTRETVAL",
 		"REF","REQU","RETVAL","RORG","SIZE","SREF","STATIC","STRUCT","TYPEDEF","UNION","USES","USING","VALID","VAR"};
-// TODO: commands REPEAT WHILE FOR
 
 	PFCT Values[]={Alias,Align,Allow,Aorg,CallDef,Macro,SegEnd,Class,Clone,VarCte,Include,Segment,VarCte,Def,DeleteObject,Demand,SegEnd,Segment,
 		EndBlock,EndBlock,EndBlock,EndBlock,EndClass,EndBlock,EndBlock,EndNamespace,EndProc,EndType,Enum,Macro,Equate,Even,VarCte,Enum,Forbid,Forward,Friend,VarCte,Ifs,Implements,
-		Include,Class,VarCte,Macro,Move,VarCte,Namespace,NewObject,0,Params,SegEnd,VarCte,Proc,Proc,Macro,VarCte,Segment,VarCte,PutRetval,
+		Include,Class,VarCte,Macro,Move,VarCte,Namespace,NewObject,0,Params,SegEnd,Pragma,VarCte,Proc,Proc,Macro,VarCte,Segment,VarCte,PutRetval,
 		Ref,Equate,Retval,Rorg,Size,Ref,VarCte,Struct,Typdef,Struct,Uses,Using,Valid,VarCte}; 
+
+	
+	
+	CCalltype* pCalltype;
+	CMacro* pMacro;
 
 	m_pTypedef=NULL;												// init member variables
 	m_pMacrobody=NULL;
@@ -59,22 +63,47 @@ CEngine::CEngine()
 	m_InMacro=0;
 	m_CmdFlags=0;
 	
-	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,72);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
+	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,73);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
 
 	STR Macnames[]={"GETRETVAL","IMMEDATA","PASSPARAMS","PUTRETVAL"};
 	CMacro* Macptrs[]={&m_GetRetval,&m_ImmedData,&m_PassParams,&m_PutRetval};
 
-	m_PassParams.Declare("PASSPARAMS",NULL);						// create special macro for calling
+	m_PassParams.Declare("PASSPARAMS",NULL);				// create special macro for calling
 	m_GetRetval.Declare("GETRETVAL",NULL);
 	m_PutRetval.Declare("PUTRETVAL",NULL);
 	m_ImmedData.Declare("IMMEDATA",NULL);
-	m_NewDel.Declare("MOVE",NULL);
 	g_Symbols.Macros.create_balanced((STR*)&Macnames,(PTR*)&Macptrs,0,3);	// add it to macro tree
+	m_NewDel.Declare("MOVE",NULL);							// this one is not in the tree
 
-	m_pTypeEquate=new CType("EQUATE",2,2);									// create default type objects
+	m_pTypeEquate=new CType("EQUATE",2,2);					// create default type objects
 	g_Symbols.Types.insert(m_pTypeEquate->m_Name,(PTR)m_pTypeEquate);		// insert it into tree
 	m_pTypeCodelabel=new CType("CODELABEL",2,2,TF_CODE,TF_TEXT,TF_NUM);	
-	g_Symbols.Types.insert(m_pTypeCodelabel->m_Name,(PTR)m_pTypeCodelabel);			
+	g_Symbols.Types.insert(m_pTypeCodelabel->m_Name,(PTR)m_pTypeCodelabel);	
+	
+	pCalltype=new CCalltype("CT_NONE_BL");					// create new call type
+	g_Symbols.Calltypes.insert("CT_NONE_BL",(PTR)pCalltype);		// add it to calling types tree
+	pMacro = new CMacro;									// create new macro
+	pCalltype->Add(pMacro,1,"CALL");						// add it to list	
+	pMacro->AppendLine(" BL %1");							// add line to macro body
+	pMacro->Declare("CALL","");								// give name, process argument declaration
+	
+	pMacro=new CMacro;										// create new macro
+	pCalltype->Add(pMacro,2,"RETURN");						// add it to list	
+	pMacro->AppendLine(" B *11");							// add line to macro body
+	pMacro->Declare("RETURN","");							// give name, process argument declaration
+	
+	pCalltype=new CCalltype("CT_NONE_BLWP");				// create new call type
+	g_Symbols.Calltypes.insert("CT_NONE_BLWP",(PTR)pCalltype);		// add it to calling types tree
+	pMacro=new CMacro;										// create new macro
+	pCalltype->Add(pMacro,1,"CALL");						// add it to list	
+	pMacro->AppendLine(" BLWP %1");						// add line to macro body
+	pMacro->Declare("CALL","");								// give name, process argument declaration
+
+	pMacro = new CMacro;									// create new macro
+	pCalltype->Add(pMacro,2,"RETURN");						// add it to list	
+	pMacro->AppendLine(" RTWP");							// add line to macro body
+	pMacro->Declare("RETURN","");							// give name, process argument declaration
+
 }
 
 //--------------------------------------------------------
@@ -198,7 +227,7 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 			continue;										// next line
 		}
 
-		if(strchr("*\n\r",*line)) continue;					// end mark or comment line, ignore
+		if(strchr("*;\n\r",*line)) continue;				// end mark or comment line, ignore
 
 		while(1)											// alias processing loop
 		{
@@ -224,7 +253,7 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 		}
 
 		g_Assm99.SkipSeps(&line," \t\n");					// skip spaces
-		if((*line==0)&&(*label==0)&&(*opcode==0)) continue;	// empty line, ignore
+		if((strchr(";\n\r",*line))&&(*label==0)&&(*opcode==0)) continue;	// empty line, ignore
 
 		if(falseif>=1)										// conditional assembly TODO: check this
 		{
@@ -280,23 +309,26 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 				s1=g_Symbols.ScopeLabel(label);				// generate decorated name
 				CodeLabel(s1);								// check/create it
 				free(s1);
-			}	
+			}
+			g_Symbols.IsInit();								// init symbols, if needed
 			g_Assm99.Assemble((int)pNode->payload,&line);	// assemble it
 		}
 
 		else if(((strcmp(opcode,"PROC")!=0)||(*line=='*'))&&(pNode=g_Symbols.Types.find(opcode)))		// check if it's a data type (accept PROC* not PROC)
 		{
+			g_Symbols.IsInit();								// init symbols, if needed
 			DeclareData(label,opcode,pNode->payload,&line);	// process it
 		}
 
 		else if((pClass=g_Symbols.FindClass(opcode)))		// check if it's a class name	
 		{
+			g_Symbols.IsInit();								// init symbols, if needed
 			DeclareObject(label,pClass,&line);				// declare an object
 		}
 
 		else if((pNode=m_Commands.find(opcode)))			// check if it's an assembler command
 		{
-			ret=Command(label,opcode,pNode->payload,&line);		// yes: process it
+			ret=Command(label,opcode,pNode->payload,&line);	// yes: process it
 			switch(ret)										// handle some special cases upon return
 			{
 			case -1: 										// fatal error encountered 
@@ -599,12 +631,16 @@ int CEngine::Alias(STR label, STR cmd, STR* pLine)
 
 //--------------------------------------------------------
 // Basic data type definition	TYPEDEF
+//
+// Syntax TYPEDEF STRUCT/UNION/typetoclone
+// Short syntax: TYPEDEF {size,align,demand,forbid,allow}
 //--------------------------------------------------------
 int CEngine::Typdef(STR label, STR cmd, STR* pLine)
 {
 	STR clone;
 	CAVLnode* pNode;
 	CType* pType;
+	CValue val;
 
 	if(m_pTypedef)
 	{
@@ -627,11 +663,39 @@ int CEngine::Typdef(STR label, STR cmd, STR* pLine)
 	else
 		pType=(CType*)pNode->payload;						// redefine old one
 
+	SkipSeps(pLine," \t\n");
+	if(**pLine=='{')										// short syntax
+	{
+		(*pLine)++;											// skip the {
+		val=EvalExpression(pLine,4);						// grab size (mandatory)
+		pType->m_Size=val.Value;
+		if(**pLine!=',') return 0;							// done
+
+		(*pLine)++;											// skip the comma
+		val=EvalExpression(pLine,4);						// grab alignment
+		pType->m_Align=val.Value;
+		if(**pLine!=',') return 0;							// done
+
+		(*pLine)++;											// skip the comma
+		val=EvalExpression(pLine,4);						// grab demanded flags
+		pType->m_Demand=val.Value;
+		if(**pLine!=',') return 0;							// done
+
+		(*pLine)++;											// skip the comma
+		val=EvalExpression(pLine,4);						// grab forbidden flags
+		pType->m_Forbid=val.Value;
+		if(**pLine!=',') return 0;							// done
+
+		(*pLine)++;											// skip the comma
+		val=EvalExpression(pLine,4);						// grab allowed flags
+		pType->m_Allow=val.Value;
+		return 0;											// done
+	}
+
 	m_pTypedef=pType;										// remeber we're in a typedef
 	m_TypeType=1;											// type = basic typedef
 
-	SkipSeps(pLine," \t\n");
-	clone=GrabLabel(pLine);									
+	clone=GrabLabel(pLine);									// grab keyword
 	if((clone!=NULL)&&(*clone!=0))						
 	{
 		if(strcmp(clone,"STRUCT")==0)
@@ -641,9 +705,12 @@ int CEngine::Typdef(STR label, STR cmd, STR* pLine)
 		else
 		{													// based on previous type
 
-			pNode=g_Symbols.Types.find(clone);						// find previous type
+			pNode=g_Symbols.Types.find(clone);				// find previous type
 			if(!pNode)	
-				;											// error type to be cloned not found
+			{
+				g_Log.Error("Type to clone not found",ERR_ENDLINE);
+				return 1;
+			}
 			pType->Create((CType*)pNode->payload);			// clone previous type
 		}
 	}
@@ -862,6 +929,7 @@ int CEngine::Segment(STR label, STR cmd, STR* pLine)
 	CAVLnode* pNode;
 	CSegment* pSegment, *pDseg;
 	STR Name;
+	STR old;
 	int segnb,flags;
 
 	SkipSeps(pLine," \t\n");
@@ -933,7 +1001,16 @@ int CEngine::Segment(STR label, STR cmd, STR* pLine)
 		g_Log.Error("Segment end assumed",ERR_WARNING);
 	g_Symbols.pCurSeg=pSegment;
 	
-	if(**pLine!=',') return 0;								// no more
+	if(**pLine!=',')										// no more
+	{
+		if((pSegment->m_Flags&0x0F)!=SF_DSEG)				// not a DSEG
+		{
+			pNode=g_Symbols.Segments.find("$DATA");			// default data segment is $DATA 
+			if(pNode&&pNode->payload)
+				pSegment->m_pDataseg=(CSegment*)pNode->payload;	// save it in code segment
+		}
+		return 0;											// and done
+	}
 	
 	(*pLine)++;												// skip the comma
 	if((**pLine=='"')||(**pLine=='\''))						// associated data segment name provided as quoted string
@@ -979,10 +1056,20 @@ int CEngine::Segment(STR label, STR cmd, STR* pLine)
 	}
 	else (*pLine)--;
 
-	if(**pLine==',')										// flags provided in declaration
+	while(**pLine==',')										// flags provided in declaration
 	{
 		(*pLine)++;											// skip the comma
-		flags=EvalExpression(pLine,4,1).Value&0xFFF0;		// grab flags
+		old=*pLine;											// remember this point
+		Name=GrabLabel(pLine);								// grab flag name as string
+		if(strcmp(Name,"LOCAL")==0) 
+			flags=SF_LOCAL;
+		else if(strcmp(Name,"GLOBAL")==0) 
+			flags=SF_GLOBAL;
+		else
+		{
+			*pLine=old;										// back to start of expression
+			flags=EvalExpression(pLine,4,1).Value&0xFFF0;	// grab flags as value
+		}
 		if(flags&0x8000)									// global
 			pSegment->m_Flags&=0x800F;						// erase old flags, except segment type and global
 		else if(flags&0x4000)								// local
@@ -990,6 +1077,7 @@ int CEngine::Segment(STR label, STR cmd, STR* pLine)
 		else
 			pSegment->m_Flags&=0xC00F;						// erase old flags, except segment type and local/global
 		pSegment->m_Flags|=flags;							// set new flags
+		free(Name);
 	}
 
 	g_Symbols.isLocal=(((pSegment->m_Flags&0x0F)==SF_CSEG)&&(pSegment->m_Flags&SF_LOCAL));	// set local flag for CSEG only
@@ -1023,7 +1111,7 @@ int CEngine::SegEnd(STR label, STR cmd, STR* pLine)
 		break;
 	}
 
-	g_Symbols.pCurSeg=(CSegment*)g_Symbols.Segments.find("$PSEG")->payload;	// back to PSEG (meaningless for PEND)
+	g_Symbols.pCurSeg=g_Symbols.pPSEG;						// back to PSEG (meaningless for PEND)
 
 	return 0;
 }
@@ -1043,6 +1131,7 @@ int CEngine::EndBlock(STR label, STR cmd, STR* pLine)
 	if(strcmp(cmd,"END")==0)									// end program
 	{	
 		g_Symbols.Segments.TravelTree(ListObjects);				// generate object initialization list
+		// TODO: generate global objects init list (with label)
 		if((g_Symbols.CurNamespace)&&(g_Symbols.CurNamespace[0]))	// namespace not finished
 		{
 			g_Log.Error("ENDN assumed",ERR_WARNING);
@@ -1077,13 +1166,21 @@ int CEngine::EndBlock(STR label, STR cmd, STR* pLine)
 
 //--------------------------------------------------------
 // Generate object initialization list, called for each segment
+//
+//	$INIOBJ_SEGNAME
+//		DATA	object ptr
+//		DATA	init_table ptr
+//		DATA	constr_data ptr (end of object)
+//		...
+//		DATA	0
+//
 //--------------------------------------------------------
 void CEngine::ListObjects(CAVLnode* pNode, int i)
 {
 	CSegment* pSeg, *pOldSeg;
 	CChain* pChain;
 	CLabel* pLab;
-	int	seg=SN_NONE;
+	int	seg=SN_NONE,addr,initdata;
 	STR name;
 
 	pSeg=(CSegment*)pNode->payload;							// get current segment
@@ -1093,8 +1190,9 @@ void CEngine::ListObjects(CAVLnode* pNode, int i)
 			
 	pOldSeg=g_Symbols.pCurSeg;								// just in case
 	g_Symbols.pCurSeg=pSeg;									// put code into this segment
+	g_Output.CheckPC(pSeg->m_Number);						// generate address
 
-	name=g_Engine._strcata("$INIOBJ:",pSeg->m_Name);		// create label pointing here with name $INIOBJ:segment_name
+	name=g_Engine._strcata("$INIOBJ_",pSeg->m_Name);		// create label pointing here with name $INIOBJ_segmentname
 	if(g_Symbols.Pass<2) g_Engine.CodeLabel(name);										
 	free(name);
 
@@ -1102,15 +1200,30 @@ void CEngine::ListObjects(CAVLnode* pNode, int i)
 	{
 		pLab=pChain->m_pLabel;								
 		if(pLab->m_pSegment) seg=pLab->m_pSegment->m_Number;	// get segment number
-		g_Output.EncodeWord(pLab->m_Value&0xFFFF,0,seg);	// encode object address as a data word in this segment
+
+		if(pChain->m_Option)								// is it part of an array ?
+		{													// yes
+			addr=(pChain->m_Option>>16)&0xFFFF;				// address of this element
+			initdata=pChain->m_Option&0xFFFF;				// address of init string
+		}
+		else												// not an array
+		{
+			addr=pLab->m_Value&0xFFFF;						// address of object
+			initdata=addr+pLab->m_pClass->m_Size;			// size of object
+		}
+
+		g_Output.EncodeWord(addr,0,seg);					// encode object address as a data word in this segment
 		if(pLab->m_pClass->m_pSegment)
 			g_Output.EncodeWord(pLab->m_pClass->m_IniClass,0,pLab->m_pClass->m_pSegment->m_Number);	// encode init table address
 		else
 			g_Output.EncodeWord(pLab->m_pClass->m_IniClass,0,SN_NONE); // class not in a segment (should never happen)
-		g_Output.EncodeWord((pLab->m_Value+pLab->m_Size)&0xFFFF,0,seg);	// encode end of object address, where init data is
+		if(pLab->m_Flags&LF_INITCTOR)						// if constructor with params
+			g_Output.EncodeWord(initdata&0xFFFF,0,seg);		// encode end of object address, where init data is
+		else
+			g_Output.EncodeWord(0);							// mark to indicate no initialisation required
 	}
-	g_Output.EncodeWord(0);									// endmark
 
+	g_Output.EncodeWord(0);									// end-of-list mark
 	g_Symbols.pCurSeg=pOldSeg;								// just in case
 }
 
@@ -1138,7 +1251,7 @@ int CEngine::Rorg(STR label, STR cmd, STR* pLine)
 
 	if((g_Symbols.pCurSeg==NULL)||((g_Symbols.pCurSeg->m_Flags&0x0F)==0))		// no current segment
 	{
-		g_Symbols.pCurSeg=(CSegment*)g_Symbols.Segments.find("$PSEG")->payload;	// back to PSEG (meaningless for PEND)
+		g_Symbols.pCurSeg=g_Symbols.pPSEG;					// back to PSEG (meaningless for PEND)
 		g_Log.Error("RORG encountered inside AORG section, entering PSEG",ERR_WARNING);
 	}
 
@@ -1200,7 +1313,7 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 	if(strcmp(cmd,"PROCW")==0)								// PROCW if called with BLWP, 
 	{
 		mode=LF_BLWP;
-		if(g_Symbols.Pass==1)								// first pass
+		if(g_Symbols.Pass<2)								// first pass
 			FindSeps(pLine,",");
 		else
 			wregs=EvalExpression(pLine,4);					// grab workspace for later
@@ -1237,14 +1350,14 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 		{
 			if(g_Symbols.pCurClass)
 				flags|=LF_VIRTUAL;
-			else if(g_Symbols.Pass==1)
+			else if(g_Symbols.Pass<2)
 				g_Log.Error("Only member functions can be VIRTUAL",ERR_WARNING);		
 		}
 		else if(strcmp(name,"FINAL")==0)					// final proc (cannot be overriden)
 		{
 			if(g_Symbols.pCurClass)
 				flags|=LF_FINAL;
-			else if(g_Symbols.Pass==1)
+			else if(g_Symbols.Pass<2)
 				g_Log.Error("Only member functions can be FINAL",ERR_WARNING);		
 		}
 		else if(strcmp(name,"ABSTRACT")==0)					// abstract proc (cannot contain code)
@@ -1255,14 +1368,14 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 		{
 			if(!g_Symbols.pCurClass)
 				islocal=1;
-			else if(g_Symbols.Pass==1)						// illegal in a class
+			else if(g_Symbols.Pass<2)						// illegal in a class
 				g_Log.Error("LOCAL not allowed for member functions",ERR_WARNING);		
 		}
 		else if(strcmp(name,"GLOBAL")==0)					// global proc
 		{
 			if(!g_Symbols.pCurClass)
 				islocal=0;
-			else if(g_Symbols.Pass==1)						// illegal in a class
+			else if(g_Symbols.Pass<2)						// illegal in a class
 				g_Log.Error("GLOBAL not allowed for member functions",ERR_WARNING);		
 		}
 		else if(strcmp(name,"CLONE")==0)					// clone proc into a macro 
@@ -1315,11 +1428,11 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 					return 0;
 				}
 			}
-			else if(g_Symbols.Pass==1)						// illegal in a class
+			else if(g_Symbols.Pass<2)						// illegal in a class
 				g_Log.Error("Member functions cannot be cloned. Clone the entire class instead.",ERR_WARNING);		
 		}
 
-	else if(g_Symbols.Pass==1)							// unrecognized keyword
+	else if(g_Symbols.Pass<2)							// unrecognized keyword
 		{
 				g_Log.Error("Unrecognized PROC qualifier",ERR_WARNING);		
 		}
@@ -1330,7 +1443,7 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 	g_Symbols.isLocal=islocal;								// adjust status
 	procname=g_Symbols.ScopeLabel(label);					// if local, change name as label"segment
 
-	if(g_Symbols.Pass==1)									// first pass
+	if(g_Symbols.Pass<2)									// first pass
 	{
 		if(g_Symbols.pCurClass)								// if we're in a class
 		{
@@ -1401,25 +1514,28 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 		if((g_Symbols.pCurClass)&&(g_Symbols.pCurClass->m_Flags&LF_FINAL))
 			pProc->m_Flags|=LF_FINAL;						// all procs in a final class are final
 
-
-		if(calltype)										// handle calling type
+		if(calltype==NULL)									// no calltype indicated: use default
 		{
-			pNode=g_Symbols.Calltypes.find(calltype);		// see if it exists
-			if(pNode==NULL)
-				g_Log.Error("PROC calling type does not exist",ERR_WARNING);		
+			if(mode==LF_BLWP)
+				calltype=strdup("CT_NONE_BLWP");
 			else
-			{
-				if((pProc->m_Flags&LF_FORWARD)&&(pProc->m_pCalltype!=(CCalltype*)pNode->payload))
-				{
-						g_Log.Error("Calling type does not match FORWARD definition",ERR_MISCODE);		
-				}
-				pProc->m_pCalltype=(CCalltype*)pNode->payload;		// point to calling type
-				if(pProc->m_pCalltype->m_Flags&(LF_BL|LF_BLWP|LF_STACKRT))	// calling type defines a type of call
-					pProc->m_Flags&=~(LF_BL|LF_BLWP|LF_STACKRT);	// remove existing flags
-				pProc->m_Flags|=pProc->m_pCalltype->m_Flags&(LF_BL|LF_BLWP|LF_STACKRT);		// set all flags in calling type
-			}
-			free(calltype);
+				calltype=strdup("CT_NONE_BL");
 		}
+		pNode=g_Symbols.Calltypes.find(calltype);			// see if it exists
+		if(pNode==NULL)
+			g_Log.Error("PROC calling type does not exist",ERR_WARNING);		
+		else
+		{
+			if((pProc->m_Flags&LF_FORWARD)&&(pProc->m_pCalltype!=(CCalltype*)pNode->payload))
+			{
+					g_Log.Error("Calling type does not match FORWARD definition",ERR_MISCODE);		
+			}
+			pProc->m_pCalltype=(CCalltype*)pNode->payload;	// point to calling type
+			if(pProc->m_pCalltype->m_Flags&(LF_BL|LF_BLWP|LF_STACKRT))	// calling type defines a type of call
+				pProc->m_Flags&=~(LF_BL|LF_BLWP|LF_STACKRT);	// remove existing flags
+			pProc->m_Flags|=pProc->m_pCalltype->m_Flags&(LF_BL|LF_BLWP|LF_STACKRT);		// set all flags in calling type
+		}
+		free(calltype);
 
 		if((pProc->m_pCalltype!=NULL)&&(pProc->m_pCalltype->m_pCaller!=NULL))	// caller macros
 		{
@@ -1541,6 +1657,12 @@ int CEngine::EndProc(STR label, STR cmd, STR* pLine)
 	CLabel* pLabel;
 	int optional;
 
+	if(g_Symbols.pCurProc==NULL)
+	{
+		g_Log.Error("Unexpected ENDP. Ignored",ERR_WARNING);
+		return 1;
+	}
+
 	if(g_Symbols.Pass<2)
 	{														// for PARAMS, replace chains of names with chains of labels
 		for(pList=g_Symbols.pCurProc->m_pParams;pList;pList=pList->m_pChain)	// process chain of parameter chains
@@ -1562,14 +1684,16 @@ int CEngine::EndProc(STR label, STR cmd, STR* pLine)
 				{
 					pLabel->m_Flags|=LF_PARAM;				// set PARAM flag
 					if(optional) pLabel->m_Flags|=LF_OPTIONAL;	// set optional flag if "(" was encountered
+					if(g_Symbols.pCurClass)					// for member procs
+						pLabel->m_Flags|=g_Symbols.pCurProc->m_Flags&(LF_PUBLIC|LF_PROTECTED|LF_PRIVATE|LF_LOCAL); // set same flags as proc
 					pList->Add(pLabel,-1);					// add to parameter list (now a chain of labels)
 				}
 			} // end of chain of names
 		} // end of chain of chains
 	}
 
-	if(g_Symbols.pCurClass);								// not for member procs
-	else if(g_Symbols.pCurSeg&&(g_Symbols.pCurSeg->m_Flags&SF_LOCAL))		// reset local flag according to segment
+	if(g_Symbols.pCurClass);								// member procs already done
+	else if(g_Symbols.pCurSeg&&(g_Symbols.pCurSeg->m_Flags&SF_LOCAL))		// non-member: set local flag according to segment
 		g_Symbols.isLocal=1;
 	else
 		g_Symbols.isLocal=0;
@@ -1774,7 +1898,7 @@ int CEngine::Struct(STR label, STR cmd, STR* pLine)
 	else
 		s1=g_Symbols.ScopeLabel(label);						// generate decorated name	
 	pLab=g_Symbols.FindLabel(s1,1);							// see if it already exists
-	if(g_Symbols.Pass==1)									// first pass
+	if(g_Symbols.Pass<2)									// first pass
 	{
 		if(pLab)											// label should not exist
 			g_Log.Error("Label declared twice",ERR_MISCODE);
@@ -1935,6 +2059,7 @@ int CEngine::VarCte(STR label, STR keyword, STR* pLine)
 {	
 	CAVLnode* pNode;
 	STR cmd=_strdup(keyword);								// so it can be freed
+	STR s1;
 
 	if((m_pTypedef)&&(m_TypeType>2))
 		g_Log.Error("No data allowed within a TYPEDEF",ERR_ENDLINE);
@@ -2050,6 +2175,12 @@ int CEngine::VarCte(STR label, STR keyword, STR* pLine)
 				m_CmdFlags&=~CF_GLOBAL;						// thus not global					
 				return 0;
 			}
+			else if(strchr(";\n",**pLine))					// nothing else on this line (except comment starting with ; )
+			{
+				s1=g_Symbols.ScopeLabel(label,0x08);		// generate decorated name
+				CodeLabel(s1);								// check/create it
+				free(s1);
+			}
 			else
 			{
 				m_CmdFlags|=CF_LOCAL1;
@@ -2063,6 +2194,12 @@ int CEngine::VarCte(STR label, STR keyword, STR* pLine)
 				m_CmdFlags|=CF_GLOBAL;						
 				m_CmdFlags&=~CF_LOCAL;						// thus not local					
 				return 0;
+			}
+			else if(strchr(";\n",**pLine))					// nothing else on this line (except comment starting with ; )
+			{
+				s1=g_Symbols.ScopeLabel(label,0x10);		// generate decorated name
+				CodeLabel(s1);								// check/create it
+				free(s1);
 			}
 			else
 			{
@@ -2199,6 +2336,177 @@ int CEngine::Using(STR label, STR cmd, STR* pLine)
 }
 
 //--------------------------------------------------------
+// Handle user-defined settings		PRAGMA
+//--------------------------------------------------------
+int CEngine::Pragma(STR label, STR cmd, STR* pLine)
+{
+	STR	directive;
+	CValue val;
+	STR s1;
+	int i,padrec=-1,padchar=-1,addcr=-1,tagF=-1,numbered=-1,reclen=-1,comp=-1;
+	char endline[]="01234567890123456789";
+
+	directive=GrabLabel(pLine);
+	SkipSeps(pLine," \t");
+
+	// Error filtering by level
+
+	if(strcmp(directive,"ERRORS")==0)
+	{
+		free(directive);
+
+		if((**pLine==0)||(strchr("\n\r;",**pLine))) return 0;
+		val=EvalExpression(pLine,4);						// grab value
+		g_Log.m_WarnLevel=val.Value;						// warning level (issue messages)
+		if(**pLine!=',') return 0;							// no more
+
+		(*pLine)++;											// skip comma
+		if((**pLine==0)||(strchr("\n\r;",**pLine))) return 0;
+		val=EvalExpression(pLine,4);						// grab value
+		if(val.Value>g_Log.m_WarnLevel)						// error level cannot be lower than warning
+			g_Log.m_ErrLevel=val.Value;
+		if(**pLine!=',') return 0;							// no more
+
+
+		(*pLine)++;											// skip comma
+		if((**pLine==0)||(strchr("\n\r;",**pLine))) return 0;
+		val=EvalExpression(pLine,4);						// grab value
+		if(val.Value>=g_Log.m_ErrLevel)						// fatal level cannot be lower than error
+			g_Log.m_FatalLevel=val.Value;
+		return 0;
+	}
+
+	// Suppress error messages
+
+	else if(strcmp(directive,"SUPPRESS")==0)
+	{
+		s1=GrabString(pLine,1);								// grab quoted string
+		if(s1[0]!=0)
+			g_Log.m_Ignored.Add(s1,1);
+		free(s1);
+	}
+
+	// Prevent initialization (e.g. to do it from a file)
+
+	else if(strcmp(directive,"NOINIT")==0)
+	{
+		g_Symbols.m_Initialized=-1;							// init only works if 0
+	}
+
+	// Set record length and compression
+
+	else if(strcmp(directive,"RECLEN")==0)
+	{
+		val=EvalExpression(pLine,4);						// grab flag value
+		reclen=val.Value;
+		if(**pLine!=',')									// there is more
+		{
+			(*pLine)++;
+			val=EvalExpression(pLine,4);					// grab flag value
+			if(val.Value==0)
+				comp=0;
+			else if(val.Value==-1)
+				comp=-1;
+			else
+				comp=1;
+		}
+		g_Output.SetFormat(reclen,comp,-1,-1,-1,-1,-1,NULL);
+	}
+
+	// Set end-of-line sequence
+
+	else if(strcmp(directive,"ENDLINE")==0)
+	{
+		val=EvalExpression(pLine,4);						// grab tagF flag value
+		tagF=val.Value;
+		if(**pLine!=',')									// do we stop here ?
+		{
+			g_Output.SetFormat(-1,-1,tagF,-1,-1,-1,-1,NULL);	// send modified params
+			return 0;
+		}
+		(*pLine)++;											// more to come: skip the comma
+
+		if(strchr("'\"",**pLine))							// quoted string
+		{
+			s1=GrabString(pLine,1);
+			if(s1[0]==0)									// empty string
+				padrec=0;									// no padding
+			else
+			{
+				padrec=1;									// set flag
+				padchar=(int)s1[0];							// set padding char
+			}
+		}
+		else
+		{
+			val=EvalExpression(pLine,2);					// grab byte value
+			padchar=val.Value&0xFF;							// set padding char
+			padrec=1;
+		}
+
+		if(**pLine!=',')									// do we stop here ?
+		{
+			g_Output.SetFormat(-1,-1,tagF,padrec,padchar,-1,-1,NULL);	// send modified params
+			return 0;
+		}
+		(*pLine)++;											// more to come: skip the comma
+		
+		val=EvalExpression(pLine,4);						// grab numbered records flag value
+		numbered=val.Value;
+		
+		if(**pLine!=',')									// do we stop here ?
+		{
+			g_Output.SetFormat(-1,-1,tagF,padrec,padchar,numbered,-1,NULL);	// send modified params
+			return 0;
+		}
+		(*pLine)++;											// more to come: skip the comma
+
+
+		if(strchr("'\"",**pLine))							// quoted string
+		{
+			addcr=1;										// set flag
+			s1=GrabString(pLine,1);
+			if(s1[0]==0)									// empty string
+				addcr=0;									// no endmark
+			else
+			{
+				for(i=0;(i<20)&&(s1[i]);i++)				// copy endmark string
+					endline[i]=s1[i];
+			}
+		}
+		else
+		{
+			addcr=1;										// set flag
+			for(i=0;i<20;i++)
+			{
+				val=EvalExpression(pLine,2);				// grab value
+				endline[i]=val.Value&0xFF;					// set endmark char
+				if(**pLine!=',') break;						// no more
+				(*pLine)++;									// skip the comma
+			}
+			endline[i+1]='\0';								// end of string
+		}
+
+		if(addcr)											// output result
+			g_Output.SetFormat(-1,-1,tagF,padrec,padchar,numbered,addcr,endline);
+		else
+			g_Output.SetFormat(-1,-1,tagF,padrec,padchar,numbered,addcr,NULL);	// in case there's no endline
+	}
+
+	// Catch illegal directives
+
+	else
+	{
+		g_Log.Error("Unrecognized PRAGMA directive",ERR_BENIGN,1);
+	}
+
+	free(directive);
+
+	
+	return 0;
+}
+
+//--------------------------------------------------------
 // Handle data declaration
 //--------------------------------------------------------
 int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
@@ -2242,7 +2550,7 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 			else
 				s1=g_Symbols.ScopeLabel(label);				// generate decorated name
 			pLabel=g_Symbols.FindLabel(s1,5,g_Symbols.pCurClass);			// see if it already exists
-			if(g_Symbols.Pass==1)							// first pass
+			if(g_Symbols.Pass<2)							// first pass
 			{
 				if(pLabel)									// label should not exist
 				{
@@ -2270,7 +2578,7 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 		
 		if((**pLine=='[')||((**pLine=='*')&&((*pLine)[1]=='[')))	// array declaration ( DATA*[] is an array of pointers)
 		{
-			DeclareArray(pLabel,pType,pType->m_Size,pLine);
+			DeclareArray(pLabel,pLine);
 		}
 		else												// non-array data
 		{
@@ -2302,7 +2610,7 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 				size=InitData(pType,pType->m_Size,pLine,0,isptr);	// init one of this type (inarray=0)
 				if(size==0) break;
 				if(pLabel->m_Size==0) pLabel->m_Size=size;	// init size to that of first value
-				if((g_Symbols.Pass==1)&&(pLabel->m_Flags&LF_STACKVAR))	// stacked variable
+				if((g_Symbols.Pass<2)&&(pLabel->m_Flags&LF_STACKVAR))	// stacked variable
 					pLabel->m_Value-=size;					// reserve its size on the stack
 			}
 		}
@@ -2312,11 +2620,11 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 	{
 		if((label==NULL)||(*label==0))						// no label provided
 		{
-			if(g_Symbols.Pass==1)							// only complain on pass 1
+			if(g_Symbols.Pass<2)							// only complain on pass 1
 				g_Log.Error("No name provided for stucture/union member",ERR_ENDLINE);
 			return 1;										// but always abort
 		}
-		if(g_Symbols.Pass==1)
+		if(g_Symbols.Pass<2)
 		{
 			if((m_pLabel->m_pMembers)&&(m_pLabel->m_pMembers->Find(label)))
 			{												// check if already exists among members
@@ -2337,7 +2645,7 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 
 		if((**pLine=='[')||((**pLine=='*')&&((*pLine)[1]=='[')))	// array declaration ( DATA*[] is an array of pointers)
 		{
-			size=DeclareArray(pLabel,pType,pType->m_Size,pLine);	
+			size=DeclareArray(pLabel,pLine);	
 		}
 		else												// not an array
 		{
@@ -2367,7 +2675,7 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 				g_Log.Error("Only one member of an UNION should be initialized",ERR_WARNING);
 			m_pLabel->m_Size=max(m_pLabel->m_Size,size);	// keep size of the largest member
 		}
-		if((g_Symbols.Pass==1)&&(pLabel->m_Flags&LF_STACKVAR))	// stacked variable
+		if((g_Symbols.Pass<2)&&(pLabel->m_Flags&LF_STACKVAR))	// stacked variable
 			pLabel->m_Value-=pLabel->m_Size;				// reserve its size on the stack
 
 	}
@@ -2410,7 +2718,7 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 	{
 		if(onstack)											// inside class declaration
 		{
-			if (g_Symbols.Pass==1) g_Symbols.pCurProc->m_Size+=2;	// reserve room in procedure stack
+			if (g_Symbols.Pass<2) g_Symbols.pCurProc->m_Size+=2;	// reserve room in procedure stack
 			FindSeps(pLine,", \t}");						// skip init value
 			return 2;										// a pointer is 2 words
 		}
@@ -2421,7 +2729,7 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 			return 2;										// a pointer is 2 words
 		}
 
-		if(g_Symbols.Pass==1)								// first pass
+		if(g_Symbols.Pass<2)								// first pass
 		{
 			if(!indata)
 				g_Symbols.pCurSeg->m_PC+=2;					// update PC for a data word
@@ -2432,7 +2740,7 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 		else												// second pass
 		{
 			val=EvalExpression(pLine,4,4);					// grab word (could be 0 if pointer is not initialized)
-			if(val.Flags&VF_REF)							// TODO: check it type matches
+			if(val.Flags&VF_REF)							// TODO: check if type matches
 			{
 				g_Log.Error("Cannot take a pointer to a REF",ERR_ENDLINE);
 			}
@@ -2479,7 +2787,7 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 				{
 					if(onstack)								// stacked
 					{
-						if(g_Symbols.Pass==1)	g_Symbols.pCurProc->m_Size++;		// reserve space7
+						if(g_Symbols.Pass<2)	g_Symbols.pCurProc->m_Size++;		// reserve space7
 					}
 					else if(inclass)						// inside class data declaration
 						g_Symbols.pCurClass->m_Size++;		// reserve space	
@@ -2493,7 +2801,7 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 				{
 					if(onstack)								// stacked
 					{
-						if(g_Symbols.Pass==1)	g_Symbols.pCurProc->m_Size++;		// reserve space
+						if(g_Symbols.Pass<2)	g_Symbols.pCurProc->m_Size++;		// reserve space
 					}
 					else if(inclass)						// inside class data declaration
 						g_Symbols.pCurClass->m_Size++;		// reserve space	
@@ -2522,7 +2830,7 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 				{
 					if(onstack)								// stacked
 					{
-						if(g_Symbols.Pass==1)	g_Symbols.pCurProc->m_Size++;		// reserve space
+						if(g_Symbols.Pass<2)	g_Symbols.pCurProc->m_Size++;		// reserve space
 					}
 					else if(inclass)						// inside class data declaration
 						g_Symbols.pCurClass->m_Size++;		// reserve space	
@@ -2536,7 +2844,7 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 				{
 					if(onstack)								// stacked
 					{
-						if(g_Symbols.Pass==1)	g_Symbols.pCurProc->m_Size+=2;		// reserve space
+						if(g_Symbols.Pass<2)	g_Symbols.pCurProc->m_Size+=2;		// reserve space
 					}
 					else if(inclass)						// inside class data declaration
 						g_Symbols.pCurClass->m_Size+=2;		// reserve space	
@@ -2553,7 +2861,7 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 					g_Symbols.FixRef();						// in case it's a REF
 				if(onstack)									// stacked
 				{
-					if(g_Symbols.Pass==1) g_Symbols.pCurProc->m_Size++;			// reserve space
+					if(g_Symbols.Pass<2) g_Symbols.pCurProc->m_Size++;			// reserve space
 				}
 				else if(inclass)							// inside class data declaration
 					g_Symbols.pCurClass->m_Size++;			// reserve space	
@@ -2569,7 +2877,7 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 					g_Symbols.FixRef();						// in case it's a REF
 				if(onstack)									// stacked
 				{
-					if(g_Symbols.Pass==1)	g_Symbols.pCurProc->m_Size+=2;			// reserve space
+					if(g_Symbols.Pass<2)	g_Symbols.pCurProc->m_Size+=2;			// reserve space
 				}
 				else if(inclass)							// inside class data declaration
 					g_Symbols.pCurClass->m_Size+=2;			// reserve space	
@@ -2594,16 +2902,17 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 //
 // Syntax: DATA[w][x][y][z]  max 4 dimensions, only the last can be empty (calculated from initialisation)
 //--------------------------------------------------------
-int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine)
+int CEngine::DeclareArray(CLabel* pLabel, STR* pLine)
 {
 
-	int elements,dim,ofptrs=0,size,tot=1;
+	int elements,dim,ofwhat=0,size,tot=1;
 
 	if(**pLine=='*')										// array of pointers e.g. DATA*[2][]
 	{
 		(*pLine)++;											// skip the *
-		ofptrs=1;
+		ofwhat=1;											// flag: array of pointers
 	}
+	else if(pLabel->m_Flags&LF_OBJECT) ofwhat=2;			// array of objects
 
 	for (dim=0;dim<4;dim++)									// init all dimensions as 0
 		pLabel->m_Dim[dim]=0;
@@ -2613,7 +2922,7 @@ int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine)
 		if(**pLine=='[')									// new dimension
 		{
 			(*pLine)++;										// skip [
-			SkipSeps(pLine," \t\n");							// skip whitespaces
+			SkipSeps(pLine," \t\n");						// skip whitespaces
 
 			if(**pLine==']')								// number of elements not provided []
 			{
@@ -2634,7 +2943,7 @@ int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine)
 			else
 			{
 				(*pLine)++;									// skip ]
-				SkipSeps(pLine," \t\n");						// and whitespace
+				SkipSeps(pLine," \t\n");					// and whitespace
 			}
 
 		}
@@ -2644,7 +2953,12 @@ int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine)
 	if(**pLine=='[')
 		g_Log.Error("Maximum number of dimensions is 4",ERR_ENDLINE);
 
-	tot*=pLabel->m_pType->m_Size;							// total size in bytes	
+	if(ofwhat==0)											// array if data
+		tot*=pLabel->m_pType->m_Size;						// total size in bytes			;
+	else if(ofwhat==1)
+		tot*=2;												// array of pointers
+	else
+		tot*=pLabel->m_pClass->m_Size;						// array of objects
 
 	if(**pLine=='*')										// pointer to an array e.g. DATA[][]*
 	{
@@ -2655,7 +2969,7 @@ int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine)
 
 		for(size=0;**pLine&&(**pLine!=' ')&&(**pLine!='\t')&&(**pLine!='\n');)	// use up all initialization (in case there are several pointers)
 		{
-			size+=InitData(pType,pType->m_Size,pLine,0,1);	// init as data word (inarray=0, isptr=1)
+			size+=InitData(pLabel->m_pType,pLabel->m_pType->m_Size,pLine,0,1);	// init as data word (inarray=0, isptr=1)
 		}
 
 		return size;
@@ -2690,7 +3004,7 @@ int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine)
 	SkipSeps(pLine," \t");									// skipe whitespace
 	for(size=0;;)											// use up all initialization (in case more arrays on same line)
 	{
-		size+=InitArray(pLine,pLabel,ofptrs);				// initialize one array, at least once in case no init
+		size+=InitArray(pLine,pLabel,ofwhat);				// initialize one array, at least once in case no init
 		if(**pLine==',')									// check if more arrays to init
 		{
 			(*pLine)++;										// skip the ,
@@ -2705,24 +3019,25 @@ int CEngine::DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine)
 //--------------------------------------------------------
 // Handle array initialisation 
 //
-// Syntax: DATA[w][x][y][z]  {value,value,value}  Possibly {values},{values}...
+// Syntax: DATA[w][x][y][z]  {value,value,value} 
+// Multiple arrays: {value,value,value},{values,value,value}...
+// Array of objects {{value,value,value},{},{value,value}}	May omit outside braces. Init data appears at end of array
 //--------------------------------------------------------
-int CEngine::InitArray(STR* pLine, CLabel* pLabel, int ofptrs)
+int CEngine::InitArray(STR* pLine, CLabel* pLabel, int ofwhat)
 {
-	int count=0,grain,elements,dim,Dseg,indata=0;
+	int count=0,initdata,firstcount,addr,grain,elements,dim,Dseg,indata=0,j;
 
 	if(**pLine!='{')										// make sure it starts with {
 	{
-		g_Log.Error("Array initialisation: missing { sign",ERR_WARNING);
+		g_Log.Error("Array initialisation: missing { sign",ERR_ENDLINE);
 		FindSeps(pLine," \t\n");							// skip the rest of the line
 		return 0;
 	}
 	else
 	{
 		(*pLine)++;											// skip the {
-		SkipSeps(pLine," \t\n");							// skip whitespaces
 
-		if(!ofptrs)
+		if(ofwhat==0)										// array of variables
 		{
 			grain=pLabel->m_pType->m_Size;					// get size of one element
 			while(**pLine&&((**pLine)!='}'))				// use up initialization upto }
@@ -2730,17 +3045,70 @@ int CEngine::InitArray(STR* pLine, CLabel* pLabel, int ofptrs)
 				count+=InitData(pLabel->m_pType,grain,pLine,1);		// calculate array size (inarray=1)
 			}
 		}
-		else												// array of pointers
+		else if(ofwhat==1)									// array of pointers
 		{
 			grain=2;										// pointers are data words
-			while(**pLine&&((**pLine)!='}'))					// use up initialization upto }
+			while(**pLine&&((**pLine)!='}'))				// use up initialization upto }
 			{
 				count+=InitData(pLabel->m_pType,grain,pLine,1,1);		// calculate array size (inarray=1 ofptrs=1)
 			}
 		}
+		else												// array of objects
+		{
+			if(**pLine!='{') (*pLine)--;					// {{ syntax is optional, go back to single {
 
-		if(**pLine!='}')									// make sure it ends with }
-			g_Log.Error("Array initialisation: missing } sign",ERR_WARNING);
+			grain=pLabel->m_pClass->m_Size;					// size of each element
+			for(count=1,j=0;j<4;j++)						// number of elements
+			{
+				if(pLabel->m_Dim[j]>0) 
+					count*=pLabel->m_Dim[j];				// add one dimension
+				else
+					break;									// no more
+			}
+			count*=grain;									// total size of array, start of init data
+			firstcount=count;								// for first object in array
+
+			for(addr=pLabel->m_Value;(**pLine)&&((**pLine)!='}');addr+=grain)	// use up initialization upto }
+			{
+				if(**pLine!='{')							// {{ syntax
+					g_Log.Error("Initialize array of objects: missing { sign",ERR_WARNING);
+				else
+					(*pLine)++;								// skip the {
+			
+				initdata=count+pLabel->m_Value;				// coin ptr to init data
+
+				count+=InitObject(pLabel->m_pClass,pLine,pLabel,firstcount);	// initialize one object, reserve space for whole array  
+				firstcount=0;								// don't reserve space again
+
+				if(g_Symbols.Pass<2)						// remember each object on pass 1 
+				{
+					if(g_Symbols.pCurClass)					// we're in a class
+						g_Symbols.pCurClass->m_Objects.Add(pLabel,-1);	// add it to list of object in class
+					else
+					{
+						if((g_Symbols.pCurSeg)&&(g_Symbols.pCurSeg->m_Flags&SF_LOCAL))	// local segment
+							g_Symbols.pCurSeg->m_Objects.Add(pLabel,-1,((addr<<16)&0xFFFF0000)+(initdata&0xFFFF));	// add it to list of object in segment
+						else
+							g_Symbols.pPSEG->m_Objects.Add(pLabel,-1,((addr<<16)&0xFFFF0000)+(initdata&0xFFFF));	// add it to list of object in $PSEG segment
+					}
+				}
+
+				if(**pLine!='}')							// make sure it ends with }
+					g_Log.Error("Initialize array of objects: missing } sign",ERR_WARNING);
+				else
+					(*pLine)++;								// skip the } for object
+				
+				if(**pLine!=',') break;						// no more
+				(*pLine)++;									// skip ,
+			}
+
+		}
+
+		if(**pLine!='}')									// make sure array ends with } 
+		{
+			if(ofwhat!=2)									// outer { } are optional for objects
+				g_Log.Error("Array initialisation: missing } sign",ERR_WARNING);
+		}
 		else
 			(*pLine)++;										// skip the }
 		SkipSeps(pLine," \t\n");							// skip whitespaces
@@ -2769,43 +3137,46 @@ int CEngine::InitArray(STR* pLine, CLabel* pLabel, int ofptrs)
 		}
 	}
 
-	if(count>pLabel->m_Size)								// check if initialization too big
+	if(ofwhat<=1)											// not for objects, as init size depends on CTOR
 	{
-		g_Log.Error("Array initialisation too big for array size",ERR_WARNING);
-	}
-	else if(count<pLabel->m_Size)							// too small: pad with zeros
-	{
-		if((g_Symbols.pCurSeg->m_pDataseg)&&((m_CmdFlags&CF_VAR1)||((m_CmdFlags&CF_VAR)&&((m_CmdFlags&CF_CTE1)==0))))			// are we in VAR ?
+		if(count>pLabel->m_Size)							// check if initialization too big 
 		{
-			Dseg=g_Symbols.pCurSeg->m_pDataseg->m_Number;	// data segment to use
-			indata=1;										// flag to remember it
+			g_Log.Error("Array initialisation too big for array size",ERR_WARNING);
 		}
-		else
-			Dseg=g_Symbols.pCurSeg->m_Number;				// otherwise, use current code segment
-		g_Output.CheckPC(Dseg);								// in case we just changed segment or VAR state
-	
-		if(grain==1)											
+		else if(count<pLabel->m_Size)						// too small: pad with zeros
 		{
-			for(;count<pLabel->m_Size;count++)				// bytewise
+			if((g_Symbols.pCurSeg->m_pDataseg)&&((m_CmdFlags&CF_VAR1)||((m_CmdFlags&CF_VAR)&&((m_CmdFlags&CF_CTE1)==0))))			// are we in VAR ?
 			{
-				if(indata&&g_Symbols.pCurProc&&(g_Symbols.pCurProc->m_Flags&LF_STACKVAR))
-					g_Symbols.pCurProc->m_Size++;			// stacked
-				else if(indata&&g_Symbols.pCurClass)		// inside class data declaration
-					g_Symbols.pCurClass->m_Size++;			// reserve space	
-				else
-					g_Output.EncodeByte(0,indata);
-			}	
-		}
-		else												// grain = 2
-		{
-			for(;count<pLabel->m_Size;count+=2)				// wordwise
+				Dseg=g_Symbols.pCurSeg->m_pDataseg->m_Number;	// data segment to use
+				indata=1;									// flag to remember it
+			}
+			else
+				Dseg=g_Symbols.pCurSeg->m_Number;			// otherwise, use current code segment
+
+			g_Output.CheckPC(Dseg);							// in case we just changed segment or VAR state
+			if(grain==1)											
 			{
-				if(indata&&g_Symbols.pCurProc&&(g_Symbols.pCurProc->m_Flags&LF_STACKVAR))
-					g_Symbols.pCurProc->m_Size+=2;			// stacked
-				else if(indata&&g_Symbols.pCurClass)		// inside class data declaration
-					g_Symbols.pCurClass->m_Size+=2;			// reserve space	
-				else
-					g_Output.EncodeWord(0,indata);
+				for(;count<pLabel->m_Size;count++)			// bytewise
+				{
+					if(indata&&g_Symbols.pCurProc&&(g_Symbols.pCurProc->m_Flags&LF_STACKVAR))
+						g_Symbols.pCurProc->m_Size++;		// stacked
+					else if(indata&&g_Symbols.pCurClass)	// inside class data declaration
+						g_Symbols.pCurClass->m_Size++;		// reserve space	
+					else
+						g_Output.EncodeByte(0,indata);
+				}	
+			}
+			else											// grain = 2
+			{
+				for(;count<pLabel->m_Size;count+=2)			// wordwise
+				{
+					if(indata&&g_Symbols.pCurProc&&(g_Symbols.pCurProc->m_Flags&LF_STACKVAR))
+						g_Symbols.pCurProc->m_Size+=2;		// stacked
+					else if(indata&&g_Symbols.pCurClass)	// inside class data declaration
+						g_Symbols.pCurClass->m_Size+=2;		// reserve space	
+					else
+						g_Output.EncodeWord(0,indata);
+				}
 			}
 		}
 	}
@@ -2886,7 +3257,7 @@ CValue CEngine::ResolveName(STR* pLine, int digits)
 		else if(strchr(Valid,**pLine))						// next char is a valid label char
 		{
 			(*pLine)--;										// back to $ char
-			label=GrabLabel(pLine,"@:");					// isolate label name
+			label=GrabLabel(pLine,"@:#");					// isolate label name
 		}
 		else												// $ alone
 		{
@@ -2902,8 +3273,8 @@ CValue CEngine::ResolveName(STR* pLine, int digits)
 	}
 	else
 	{
-		label=GrabLabel(pLine,"@:");						// isolate label name
-		if(!label) return val;								// error: end of line (or malloc error)
+		label=GrabLabel(pLine,"@:#");						// isolate label name
+		if((!label)||(*label==0)) return val;				// error: end of line (or malloc error)
 	}
 
 	// Resolve SUPER keyword
@@ -2929,7 +3300,7 @@ CValue CEngine::ResolveName(STR* pLine, int digits)
 		else
 		{
 			pClass=g_Symbols.pCurClass->m_pBaseClass;
-			label=GrabLabel(pLine,"@:");					// isolate label name
+			label=GrabLabel(pLine,"@:#");					// isolate label name
 			if(!label) return val;							// error: end of line (or malloc error)
 			if(strchr(label,':'))							// class provided
 			{
@@ -2973,6 +3344,8 @@ CValue CEngine::ResolveName(STR* pLine, int digits)
 		val.Flags=(pLabel->m_pSegment->m_Number&VF_SEGMASK);	// set segment number
 		if((pLabel->m_pSegment->m_Number!=SN_AORG)&&(pLabel->m_pSegment->m_Number!=SN_NONE))
 			val.Flags|=VF_RELOC;							// add reloc flag unless it's AORG or EQUate
+		else
+			val.Flags|=(SN_NONE&VF_SEGMASK);				// otherwise set "no segment" flag
 		if((pLabel->m_Flags&LF_LOCAL)&&(g_Symbols.pCurSeg)&&(pLabel->m_pSegment!=g_Symbols.pCurSeg)&&(pLabel->m_pSegment!=g_Symbols.pCurSeg->m_pDataseg))
 		{
 			g_Log.Error("LOCAL label accessed from another segment",ERR_ENDLINE);
@@ -3285,7 +3658,7 @@ int CEngine::Class(STR label, STR cmd, STR* pLine)
 	g_Symbols.isLocal=islocal;
 	classname=g_Symbols.ScopeLabel(label);					// decorate name if local
 	pNode=g_Symbols.Classes.find(classname);				// see if it exists 
-	if(g_Symbols.Pass==1)									// first pass
+	if(g_Symbols.Pass<2)									// first pass
 	{
 		if(pNode)											// class should not exist
 		{
@@ -3360,7 +3733,9 @@ int CEngine::EndClass(STR label, STR cmd, STR* pLine)
 	CChain* pChain=NULL;
 	CChain* pMember;
 	CProc* pProc;
+	CLabel* pLab;
 	STR s;
+	int seg,dim,offset,objs,i;
 
 	if(!g_Symbols.pCurClass)
 	{
@@ -3384,6 +3759,7 @@ int CEngine::EndClass(STR label, STR cmd, STR* pLine)
 		}
 		if(g_Symbols.pCurSeg) g_Symbols.pCurClass->m_IniClass=g_Symbols.pCurSeg->m_PC;	// remember end of class
 		s=g_Symbols.ScopeLabel("$INICLASS");				// generate decorated name 
+		m_CmdFlags|=CF_PUBLIC1;								// trick to make it public
 		CodeLabel(s);										// create label pointing here
 		free(s);
 	}
@@ -3394,7 +3770,7 @@ int CEngine::EndClass(STR label, STR cmd, STR* pLine)
 		g_Symbols.isLocal=0;
 
 	// Generate v-table initialisation data
-
+	
 	if(g_Symbols.pCurClass->m_pMembers &&(pProc=(CProc*)g_Symbols.pCurClass->m_pMembers->Find("DTOR")))	// find destructor
 	{
 		g_Output.EncodeWord(pProc->m_Value);				// write destructor offset to code segment
@@ -3430,7 +3806,31 @@ int CEngine::EndClass(STR label, STR cmd, STR* pLine)
 	}
 	else
 		g_Output.EncodeWord(0);								// no constructor
-	
+
+	// Generate list of nested objects
+
+	for(pChain=g_Symbols.pCurClass->m_Objects.m_pNext;pChain;pChain=pChain->m_pNext)	// walk object chain
+	{
+		pLab=pChain->m_pLabel;
+		if(pLab->m_pSegment) seg=pLab->m_pSegment->m_Number;	// get segment number
+		
+		for(dim=0,objs=1;(pLab->m_Dim[dim])&&(dim<4);dim++)	// number of objects if array
+			objs*=pLab->m_Dim[dim];
+
+		for(i=0,offset=0;i<objs;i++,offset+=pLab->m_pClass->m_Size)	// list each object in array 
+		{
+			g_Output.EncodeWord((pLab->m_Value+offset)&0xFFFF,0,SN_NONE);	// encode object offset as a data word
+			if(pLab->m_pClass->m_pSegment)
+				g_Output.EncodeWord(pLab->m_pClass->m_IniClass,0,pLab->m_pClass->m_pSegment->m_Number);	// encode init table address 
+			else
+				g_Output.EncodeWord(pLab->m_pClass->m_IniClass,0,SN_NONE); // class not in a segment (should never happen)
+			g_Output.EncodeWord(0);								// mark to indicate no initialisation required
+		}
+	}
+
+	g_Output.EncodeWord(0);									// end-of-list mark
+
+
 	g_Symbols.pCurClass->m_MaxSize=g_Symbols.pCurClass->m_Size;	// remember for v-table in pass 2
 
 	g_Symbols.pCurClass=NULL;								// no more current class
@@ -3496,7 +3896,7 @@ int CEngine::Friend(STR label, STR cmd, STR* pLine)
 
 	if(g_Symbols.pCurClass==NULL)
 	{
-		if(g_Symbols.Pass==1) g_Log.Error("FRIEND is only valid within a CLASS",ERR_ENDLINE);
+		if(g_Symbols.Pass<2) g_Log.Error("FRIEND is only valid within a CLASS",ERR_ENDLINE);
 		return 1;
 	}
 
@@ -3505,10 +3905,10 @@ int CEngine::Friend(STR label, STR cmd, STR* pLine)
 		label1=GrabLabel(pLine);							// grab label name 
 		if(label1==NULL)									// there must be at least one
 		{
-			if(g_Symbols.Pass==1) g_Log.Error("Expected syntax: FRIEND proc1,proc2,etc.",ERR_ENDLINE);
+			if(g_Symbols.Pass<2) g_Log.Error("Expected syntax: FRIEND proc1,proc2,etc.",ERR_ENDLINE);
 			return 1;
 		}
-		if(g_Symbols.Pass==1)
+		if(g_Symbols.Pass<2)
 		{
 			g_Symbols.pCurClass->m_pFriends=CChain::Add(label1,g_Symbols.pCurClass->m_pFriends,-1);	// add name at end of chain
 		}
@@ -3673,7 +4073,7 @@ int CEngine::Enum(STR label, STR cmd, STR* pLine)
 	
 		if(strchr(name,'#'))								// wildcard # present
 		{
-			for(ptr1=name,pBuf=Buf,Buf[0]=0;(ptr2=strchr(ptr1,'#'))!=NULL;ptr1=ptr2+1)	// replace # with label number
+			for(Buf[0]=0,pBuf=Buf,ptr1=name2;(ptr2=strchr(ptr1,'#'))!=NULL;ptr1=ptr2+1)	// replace # with label number
 			{
 				pBuf=strncat(pBuf,ptr1,ptr2-ptr1);			// get first part
 				pBuf+=ptr2-ptr1;							// adjust ptr
@@ -3686,7 +4086,7 @@ int CEngine::Enum(STR label, STR cmd, STR* pLine)
 
 		if(strchr(name,'%'))								// wildcard % present
 		{
-			for(ptr1=name2,pBuf=Buf;(ptr2=strchr(ptr1,'%'))!=NULL;ptr1=ptr2+1) // replace % with label value
+			for(Buf[0]=0,pBuf=Buf,ptr1=name2;(ptr2=strchr(ptr1,'%'))!=NULL;ptr1=ptr2+1) // replace % with label value
 			{
 				pBuf=strncat(pBuf,ptr1,ptr2-ptr1);			// get first part
 				pBuf+=ptr2-ptr1;							// adjust ptr
@@ -4240,23 +4640,29 @@ int CEngine::ParseParams(STR* pLine, CProc* pProc)
 		immed=0;
 		pChain=pList->m_pNext;								// pointer to a PARAMS list
 		
-		if((pChain)&&(strncmp(pChain->m_pLabel->m_Name,"PARLIST@",8)==0))	// parameter list number requested
+		if((pChain)&&(strncmp(pChain->m_pLabel->m_Name,"PARLIST:",8)==0))	// parameter list number requested
 		{
 			if(!parlist0)									// prepare commands with full label name (only once)
 			{
 				parlist0=_strcata(" CLR @",pChain->m_pLabel->m_Name);
+				parlist0=_strcata(parlist0,"(6)",1);	
 				parlist1=_strcata(" INC @",pChain->m_pLabel->m_Name);
+				parlist1=_strcata(parlist1,"(6)",1);	
 				parlist2=_strcata(" INCT @",pChain->m_pLabel->m_Name);
+				parlist2=_strcata(parlist2,"(6)",1);	
 			}
 			pChain=pChain->m_pNext;							// skip this parameter
 		}
-		if((pChain)&&(strncmp(pChain->m_pLabel->m_Name,"NBPAR@",6)==0))	// parameter count requested
+		if((pChain)&&(strncmp(pChain->m_pLabel->m_Name,"NBPAR:",6)==0))	// parameter count requested
 		{	
 			if(!nbpar0)										// prepare commands
 			{
 				nbpar0=_strcata(" CLR @",pChain->m_pLabel->m_Name);	
+				nbpar0=_strcata(nbpar0,"(6)",1);	
 				nbpar1=_strcata(" INC @",pChain->m_pLabel->m_Name);
+				nbpar1=_strcata(nbpar1,"(6)",1);	
 				nbpar2=_strcata(" INCT @",pChain->m_pLabel->m_Name);
+				nbpar2=_strcata(nbpar2,"(6)",1);	
 			}
 			pChain=pChain->m_pNext;							// skip this parameter
 		}
@@ -4389,6 +4795,8 @@ CLabel* CEngine::CodeLabel(STR Name, CType* pType, CClass* pClass)
 {
 	CLabel* pLabel;
 	
+	if((Name==NULL)||(Name[0]==0)) return NULL;				// safety check
+
 	if(!g_Symbols.pCurSeg)
 	{
 		g_Log.Error("Internal error: no current segment",ERR_WARNING);
@@ -4397,7 +4805,7 @@ CLabel* CEngine::CodeLabel(STR Name, CType* pType, CClass* pClass)
 
 	pLabel=g_Symbols.FindLabel(Name,2);						// see if label exists (scope already provided, don't check classes)
 
-	if(g_Symbols.Pass==1)									// pass 1
+	if(g_Symbols.Pass<2)									// pass 1
 	{
 		if(pLabel)											// label aready exists
 			g_Log.Error("Label declared twice",ERR_BENIGN);
@@ -4445,13 +4853,14 @@ CLabel* CEngine::DataLabel(STR Name, CType* pType, CClass* pClass)
 
 	if((g_Symbols.pCurSeg->m_pDataseg)&&((m_CmdFlags&CF_VAR1)||((m_CmdFlags&CF_VAR)&&((m_CmdFlags&CF_CTE1)==0))))			// are we in VAR ?
 	{
-		if(g_Symbols.Pass==1)								// pass 1
+		if(g_Symbols.Pass<2)								// pass 1
 		{
 			if(pLabel)										// label aready exists
 				g_Log.Error("Label declared twice",ERR_BENIGN);
 
 			if(g_Symbols.pCurClass)							// we are in a class definition
 			{
+				if(pClass==NULL) pClass=g_Symbols.pCurClass;
 				if(g_Symbols.pCurProc==NULL)				// member variable
 				{
 					name0=GrabLabel(&name2);				// isolate name
@@ -4482,7 +4891,10 @@ CLabel* CEngine::DataLabel(STR Name, CType* pType, CClass* pClass)
 						}
 					}
 					else									// proc uses object data space
+					{
 						pLabel=new CLabel(Name,g_Symbols.pCurClass->m_Size,g_Symbols.pCurSeg->m_pDataseg,pType,pClass);	// create a new label inside class data space
+						pLabel->m_Flags|=LF_MEMBER;			// set member flag
+					}
 				}
 			}
 			else if(g_Symbols.pCurProc)						// local to a proc
@@ -4610,7 +5022,7 @@ int CEngine::DeclareObject(STR label, CClass* pClass,STR* pLine)
 
 	if((**pLine=='[')||((**pLine=='*')&&((*pLine)[1]=='[')))	// array declaration ( classname*[] is an array of pointers)
 	{
-		//DeclareArray(pLabel,pType,pType->m_Size,pLine);	// TODO: arrays of objects
+		DeclareArray(pLabel,pLine);	// arrays of objects
 	}
 	else												// non-array data
 	{
@@ -4629,13 +5041,21 @@ int CEngine::DeclareObject(STR label, CClass* pClass,STR* pLine)
 		}
 		else											// object
 		{
-			if((g_Symbols.Pass<2)&&(g_Symbols.pCurSeg)) g_Symbols.pCurSeg->m_Objects.Add(pLabel,-1);	// register it
+			if(g_Symbols.Pass<2)						// pass 1 only
+			{
+				if(g_Symbols.pCurClass)					// we're in a class
+					g_Symbols.pCurClass->m_Objects.Add(pLabel,-1);	// add it to list of object in class
+				else if((g_Symbols.pCurSeg)&&(g_Symbols.pCurSeg->m_Flags&SF_LOCAL))	// local segment
+					g_Symbols.pCurSeg->m_Objects.Add(pLabel,-1);	// add it to list of object in segment
+				else
+					g_Symbols.pPSEG->m_Objects.Add(pLabel,-1);	// add it to list of object in $PSEG segment
+			}
 			pLabel->m_Size=pClass->m_Size;				// data size is specified in class declaration
-			InitObject(pClass,pLine,0);					// init at least one object (inarray=0)
+			InitObject(pClass,pLine,pLabel);			// init at least one object (inarray=0)
 /*				while(**pLine)								// use up all initialization  TODO: bug if there's only a comment
 			{
 				SkipSeps(pLine," \t\n");				// skip separators
-				InitObject(pClass,pLine,0);				// init another one (inarray=0)
+				InitObject(pClass,pLine);				// init another one (inarray=0)
 			}*/
 		}
 	}
@@ -4645,17 +5065,25 @@ int CEngine::DeclareObject(STR label, CClass* pClass,STR* pLine)
 
 //--------------------------------------------------------
 // Handle object initialization
+//
+// Find a matching PARAMS list in CTOR, issue initialisation data
+// Syntax: value,value,{element,element,element},value,value
+// Return: size of init data
 //--------------------------------------------------------
-int CEngine::InitObject(CClass* pClass, STR* pLine, int inarray)
+int CEngine::InitObject(CClass* pClass, STR* pLine, CLabel* pLabel, int arraysize)		
 {
 	CLabel* pLab;
-	CChain* pChain;
+	CLabel* pParlist=NULL;
+	CLabel* pNbpar=NULL;
+	CChain* pChain, *pList;
 	CProc* pConstr;
 	CValue val,val2;
 	char quote[]=".";
-	int Dseg,indata=0,i,inclass;
+	char* old;
+	STR s;
+	int Dseg,indata=0,i,size,inclass,ok=0,inarray=0,nbpar,parlist,inisize=0;
 
-	// Reserve space
+	// Reserve space for object data
 
 	if((g_Symbols.pCurSeg->m_pDataseg)&&((m_CmdFlags&CF_VAR1)||((m_CmdFlags&CF_VAR)&&((m_CmdFlags&CF_CTE1)==0))))			// are we in VAR ?
 	{
@@ -4669,110 +5097,261 @@ int CEngine::InitObject(CClass* pClass, STR* pLine, int inarray)
 
 	g_Output.CheckPC(Dseg);									// in case we just changed segment or VAR state
 
+	if(arraysize<0) arraysize=pClass->m_Size;				// if not an array, get size of 1 object
+
 	SkipSeps(pLine," \t\n");								// skip whitespaces
-	if(g_Symbols.Pass==1)									// first pass
+	if(g_Symbols.Pass<2)									// first pass
 	{
 		if(inclass)											// inside class data declaration
-			g_Symbols.pCurClass->m_Size+=pClass->m_Size;	// reserve space inside class
+			g_Symbols.pCurClass->m_Size+=arraysize;			// reserve space inside class
 		else if(!indata)
-			g_Symbols.pCurSeg->m_PC+=pClass->m_Size;		// update PC in code segment
+			g_Symbols.pCurSeg->m_PC+=arraysize;				// update PC in code segment
 		else
-			g_Symbols.pCurSeg->m_pDataseg->m_PC+=pClass->m_Size;	// ditto in data segment
+			g_Symbols.pCurSeg->m_pDataseg->m_PC+=arraysize;	// ditto in data segment
 	}
 	else													// second pass
 	{
 		if(inclass)											// inside class data declaration
-			g_Symbols.pCurClass->m_Size+=pClass->m_Size;	// reserve space inside class
+			g_Symbols.pCurClass->m_Size+=arraysize;			// reserve space inside class
 		else
 		{
-			for(i=0;i<pClass->m_Size;i+=2)
+			for(i=0;i<arraysize;i+=2)
 				g_Output.EncodeWord(0,indata);				// issue zeros (constructor will init)
 		}
 	}
 
-	// Initialize constructor arguments
+	// Find constructor param list matching declaration data
+
 	if((pClass->m_pMembers==NULL) || !(pConstr=(CProc*)pClass->m_pMembers->Find("CTOR")))	// find constructor
-		 return 0;											// no constructor
-	
-	if(pChain=pConstr->m_pParams)							// constructor with parameters
 	{
-		while(**pLine)										// process declaration line
+		return 0;											// no constructor = no init data	
+	}
+
+	old=*pLine;												// remember this point in declaration
+	for(pList=pConstr->m_pParams,size=0,parlist=1;pList;pList=pList->m_pChain,parlist++)	// check parallel chains corresponding to individual PARAMS statements
+	{
+		pChain=pList->m_pNext;								// pointer to a PARAMS list
+		
+		if((pChain)&&(strncmp(pChain->m_pLabel->m_Name,"PARLIST:",8)==0))	// parameter list number requested
+		{
+			pParlist=pChain->m_pLabel;						// remember label
+			pChain=pChain->m_pNext;							// skip this parameter
+		}
+		if((pChain)&&(strncmp(pChain->m_pLabel->m_Name,"NBPAR:",6)==0))	// parameter count requested
+		{	
+			pNbpar=pChain->m_pLabel;						// remember label
+			pChain=pChain->m_pNext;							// skip this parameter
+		}
+		if(!pChain)											// empty PARAMS list
+		{
+			if((**pLine!=0)&&(!strchr(" }\t\n;",**pLine))) continue;	// initialization provided: try next chain
+			ok=1;											// no intialization: it's a match
+			break;											// stop looking
+		}
+
+		size=0;												// reset current size
+		while((**pLine)&&(!strchr("};\n\r",**pLine)))		// check if param list matches declaration line
 		{
 			pLab=pChain->m_pLabel;							// get parameter
-			val2.Value=pLab->m_Value;						// get value 
-			if(pLab->m_pSegment)									// unless it's an EQU label
-			{
-				val2.Flags=(pLab->m_pSegment->m_Number&VF_SEGMASK);	// set segment number
-				if((pLab->m_pSegment->m_Number!=SN_AORG)&&(pLab->m_pSegment->m_Number!=SN_NONE))
-					val2.Flags|=VF_RELOC;							// add reloc flag unless it's AORG or EQUate
-			}
-			else val2.Flags|=(SN_NONE&VF_SEGMASK);					// otherwise set "no segment" flag
-
-			if(pLab->m_Flags&(LF_REF|LF_SREF))
-				val2.Flags|=VF_REF;									// add REF flag
-			g_Output.EncodeWord(val2.Value&0xFFFF,indata,val2.Flags&VF_SEGMASK);	// encode label address	
-			g_Output.EncodeWord(pLab->m_Size);		// TODO: error if param size=0
-				
+			if(!pLab) break;								// should never happen
+			
 			if((**pLine=='"')||(**pLine=='\'')||(**pLine=='`'))	// quoted string
 			{
-				quote[0]=**pLine;							// remember delimiter			
-				(*pLine)++;									// skip it
-				for(i=0;i<pLab->m_Size;i++,(*pLine)++)
-				{
-					if(**pLine==quote[0])					// end of quoted string
-					{
-						for(;i<pLab->m_Size;i++)			// but not end of parameter string
-						{
-							g_Output.EncodeByte(0);			// pad with zeros
-						}
-					}
-					else if(quote[0]!='`')
-						g_Output.EncodeByte(**pLine);		// init char
-					else									
-						g_Output.EncodeByte((**pLine)+0x60,indata);	// add basic bias
-				}
-				if(**pLine!=quote[0])
-				{
-					g_Log.Error("Initialisation string too long. Truncated",ERR_WARNING);		
-					FindSeps(pLine,quote);
-				}
-				(*pLine)++;									// skip final separator
+				s=GrabString(pLine);						// skip it
+				size+=strlen(s);							// to get its size
+				if(size>pLab->m_Size) break;				// too big for variable
+			}
+			else if(**pLine=='{')							// multi-words arguments in { , , } lists
+			{
+				inarray++;
+			}
+			else if(**pLine=='}')							// end sublist
+			{
+				if(inarray)	inarray--;						// array parameter: end of array init list
+				else break;									// array of objects: end on init list for one object
 			}
 			else if(pLab->m_Size==1)						// byte
 			{
 				val=EvalExpression(pLine,2,2);				// grab byte
-				if(val.Flags&VF_REF)	
-					g_Symbols.FixRef();						// in case it's a REF
-				g_Output.EncodeByte(val.Value&0xFF,indata,val.Flags&VF_SEGMASK);	// encode byte
+				if(val.Flags&VF_REF) break;					// can't use a ref for init
+				else if((val.Value<=-128)&&(val.Value>=255))	// check if too big for a byte
+						break;								// ok
+				size+=1;
+				if(size>pLab->m_Size) break;				// too big for variable
 			}
-			else			// TODO: multi-words arguments in { , , } lists
+			else											// must be word	
 			{
 				val=EvalExpression(pLine,4,4);				// grab word
-				if(val.Flags&VF_REF)	
-					g_Symbols.FixRef();						// in case it's a REF
-				g_Output.EncodeWord(val.Value&0xFFFF,indata,val.Flags&VF_SEGMASK);	// encode word
+				if(val.Flags&VF_REF) break;					// can't use a ref for init
+				size+=2;
+				if(size>pLab->m_Size) break;				// too big for variable
 			}
+
 			if(**pLine==',')								// next init value
 			{
-				(*pLine)++;									// skip final separator
+				(*pLine)++;									// skip comma
+				if(inarray) continue;						// stay on same variable
+				size=0;										// reset size for next param
 				pChain=pChain->m_pNext;						// get next param
 				if(!pChain) break;							// no more
 			}
-			else break;										// end of init list
+			else											// no more initialization											
+			{
+				if(pChain->m_pNext&&!(pChain->m_pNext->m_pLabel&&(pChain->m_pNext->m_pLabel->m_Flags&LF_OPTIONAL))) break;	// more params to come: error 
+				ok=1;										// param list used up
+				break;										// we are done
+			}
 		} //**pLine
-		g_Output.EncodeWord(0);								// end mark
 
-	} // params
+		if(ok) break;										// a match was found, we're done
+		(*pLine)=old;										// reset *pLine and try next chain
+	} // pList
+	
+	(*pLine)=old;											// reset *pLine 
+	if(!ok)													// no match found
+	{
+		parlist=0;											// 0 means "no matching list found"
+		if((**pLine)&&(!strchr("};\n\r",**pLine)))			// are there init data ?
+		{													// yea: announce error, skip the while loop below
+			g_Log.Error("Initialization list does not match any PARAMS list in CTOR",ERR_ENDLINE);
+		}
+	}
 
+	// Param list found. Encode intialisation data based on param types
+		
+	if(pList) pChain=pList->m_pNext;						// use matching PARAMS chain
+	nbpar=0;												// reset number of parameters
+	while((**pLine)&&(!strchr("};\n\r",**pLine)))			// process declaration line (stop if comment)
+	{
+		pLab=pChain->m_pLabel;								// get parameter
+		if(strncmp(pLab->m_Name,"PARLIST",7)==0)
+		{
+			pChain=pChain->m_pNext;							// get next param
+			if(!pChain) break;								// no more
+			continue;
+		}
+		if(strncmp(pLab->m_Name,"NBPAR",5)==0)
+		{
+			pChain=pChain->m_pNext;							// get next param
+			if(!pChain) break;								// no more
+			continue;
+		}
 
-	// TODO: add to list for OOINIT and OOEND
-	// DATA	object_ptr	0=end of list
-	// DATA v-table
-	// DATA constuctor parameter size (in bytes, 0=no more)
-	// DATA init data
-	// DATA	param address
+		nbpar++;											// count initialized parameters
 
-	return 0;
+		val2.Value=pLab->m_Value;							// get value 
+		if(pLab->m_Flags&&(LF_MEMBER||LF_STACKVAR))			// stacked variables or class members (including proc vars)
+			val2.Flags|=(SN_NONE&VF_SEGMASK);				// set "no segment" flag
+		else if(pLab->m_pSegment)							// unless it's an EQU label
+		{
+			val2.Flags=(pLab->m_pSegment->m_Number&VF_SEGMASK);	// set segment number
+			if((pLab->m_pSegment->m_Number!=SN_AORG)&&(pLab->m_pSegment->m_Number!=SN_NONE))
+				val2.Flags|=VF_RELOC;						// add reloc flag unless it's AORG or EQUate
+		}
+		else val2.Flags|=(SN_NONE&VF_SEGMASK);				// otherwise set "no segment" flag
+
+		if(pLab->m_Flags&(LF_REF|LF_SREF))
+			val2.Flags|=VF_REF;								// add REF flag
+
+		g_Output.EncodeWord(val2.Value&0xFFFF,indata,val2.Flags&VF_SEGMASK);	// encode label address	
+		g_Output.EncodeWord(pLab->m_Size,indata);			// encode param size
+		inisize+=4;											// count 2 words
+
+		pLabel->m_Flags|=LF_INITCTOR;						// flag for object list at end of segment
+			
+		if((**pLine=='"')||(**pLine=='\'')||(**pLine=='`'))	// quoted string
+		{
+			quote[0]=**pLine;								// remember delimiter			
+			(*pLine)++;										// skip it
+			for(i=0;i<pLab->m_Size;i++,(*pLine)++)
+			{
+				if(**pLine==quote[0])						// end of quoted string
+				{
+					for(;i<pLab->m_Size;i++)				// but not end of parameter string
+					{
+						g_Output.EncodeByte(0,indata);		// pad with zeros
+					}
+				}
+				else if(quote[0]!='`')
+					g_Output.EncodeByte(**pLine,indata);	// init char
+				else									
+					g_Output.EncodeByte((**pLine)+0x60,indata);	// add basic bias
+				inisize++;									// count byte
+			}
+			if(**pLine!=quote[0])							// should never happen
+			{
+				g_Log.Error("Initialisation string too long. Truncated",ERR_WARNING);		
+				FindSeps(pLine,quote);
+			}
+			(*pLine)++;										// skip final delimiter
+		}
+		else if(**pLine=='{')								// multi-words arguments in { , , } lists
+		{
+			inarray=1;
+		}
+		else if(**pLine=='}')								// end sublist
+		{
+			if(inarray)	inarray=0;							// array parameter: end of array init list
+			else break;										// array of objects: end on init list for one object
+		}
+		else if(pLab->m_Size==1)							// byte
+		{
+			val=EvalExpression(pLine,2,2);					// grab byte
+			if(val.Flags&VF_REF)	
+				g_Symbols.FixRef();							// in case it's a REF
+			g_Output.EncodeByte(val.Value&0xFF,indata,val.Flags&VF_SEGMASK);	// encode byte
+			inisize++;										// count byte
+		}
+		else												// must be word
+		{
+			val=EvalExpression(pLine,4,4);					// grab word
+			if(val.Flags&VF_REF)	
+				g_Symbols.FixRef();							// in case it's a REF
+			g_Output.EncodeWord(val.Value&0xFFFF,indata,val.Flags&VF_SEGMASK);	// encode word
+			inisize+=2;										// count word
+		}
+
+		if(**pLine==',')									// next init value
+		{
+			(*pLine)++;										// skip comma
+			if(inarray) continue;							// stay on same variable
+			pChain=pChain->m_pNext;							// get next param
+			if(!pChain) break;								// no more
+		}
+		else break;											// no more initialization											
+	} //**pLine
+
+	if(pParlist)											// PARLIST encountered
+	{
+		if(pParlist->m_Flags&LF_STACKVAR)
+			g_Log.Error("PARLIST cannot be a stacked variable",ERR_ENDLINE);
+
+		if((pParlist->m_Flags&&LF_MEMBER==0)&&pParlist->m_pSegment)			// if not a class member
+			g_Output.EncodeWord(pParlist->m_Value&0xFFFF,indata,pParlist->m_pSegment->m_Number);	// encode label address	
+		else
+			g_Output.EncodeWord(pParlist->m_Value&0xFFFF,indata);	// encode label offset
+		g_Output.EncodeWord(2,indata);						// encode param size (always 2)
+		g_Output.EncodeWord(parlist,indata);				// encode value
+		inisize+=6;											// count 3 words
+	}
+	if(pNbpar)												// NBPAR encountered
+	{
+		if(pNbpar->m_Flags&LF_STACKVAR)
+			g_Log.Error("NBPAR cannot be a stacked variable",ERR_ENDLINE);
+
+		if((pNbpar->m_Flags&&LF_MEMBER==0)&&pNbpar->m_pSegment)			// it not a class member
+			g_Output.EncodeWord(pNbpar->m_Value&0xFFFF,indata,pNbpar->m_pSegment->m_Number);	// encode label address
+		else
+			g_Output.EncodeWord(pNbpar->m_Value&0xFFFF,indata);		// encode label offset
+		g_Output.EncodeWord(2,indata);						// encode param size (always 2)
+		g_Output.EncodeWord(nbpar,indata);					// encode value
+		inisize+=6;											// count 3 words
+	}
+
+	g_Output.EncodeWord(0,indata);							// endmark
+	inisize+=2;												// count it
+
+	return inisize;
 }
 
 //--------------------------------------------------------
@@ -4784,7 +5363,6 @@ int CEngine::NewObject(STR label, STR cmd, STR* pLine)
 {
 	STR ptr;
 	STR classname;
-	STR vinit;
 	STR s;
 	CLabel* pLabel;
 	CClass* pClass=NULL;
@@ -4818,31 +5396,43 @@ int CEngine::NewObject(STR label, STR cmd, STR* pLine)
 	}
 
 	pNode=g_Symbols.Classes.find(classname);				// see if class exists 
-	if(pNode)												// class should not exist
+	if(pNode)											
 	{
-		pClass=(CClass*)pNode->payload;
+		pClass=(CClass*)pNode->payload;						// global class exists
 	}
-	else													// create it
+	else													// see if local class exists												
 	{
-		g_Log.Error("Class not found",ERR_ENDLINE);
-		return 1;
+		classname=_strcata(classname,"#",1);
+		classname=_strcata(classname,g_Symbols.pCurSeg->m_Name,1);
+		pNode=g_Symbols.Classes.find(classname);			// see if class exists 
+		if(pNode)										
+		{
+			pClass=(CClass*)pNode->payload;					// local class exists
+		}
+		else												// now that's bad
+		{
+			g_Log.Error("Class not found",ERR_ENDLINE);
+			return 1;
+		}
 	}
 
 	pConstr=(CProc*)CChain::Find("CTOR",pClass->m_pMembers);		// find constructor (if any)
 				
 	m_NewDel.Reset(3);										// empty special macro
-	s=_strdup(" BLWP @OONEW\n DATA ");						// BLWP @OONEW
-	s=_strcata(s,ptr,1);									// DATA PTR,VINIT
-	s=_strcata(s,",",1);										
-	s=_strcata(s,vinit,1);									// TODO: find vinit								
+	s=_strdup(" BLWP @OONEW\n CTE DATA ");					
+	s=_strcata(s,ptr,1);								
+	s=_strcata(s,"\n CTE DATA $INICLASS:",1);										
+	s=_strcata(s,pClass->m_Name,1);							// coin $INICLASS:classname
 	m_NewDel.AppendLine(s);
 	free(s);
 
 	if(pConstr)												// constructor exists, add code to call it
-	{														// PASSPARAMS
-		m_NewDel.AppendLine(" PASSPARAMS\n BL @OONEW2");	// BL @OONEW2
+	{													
+		m_NewDel.AppendLine(" PASSPARAMS\n BL @OONEW2");
 		ParseParams(pLine,pConstr);							// parse constructor arguments (if any)					
 	}
+	else
+		m_NewDel.AppendLine(" MOV 11,14\n RTWP");			
 
 	if(m_NewDel.Invoke(NULL,*pLine)>0)						// invoke macro
 	{														// an error occured
@@ -4860,19 +5450,34 @@ int CEngine::NewObject(STR label, STR cmd, STR* pLine)
 int CEngine::DeleteObject(STR label, STR cmd, STR* pLine)
 {
 	STR ptr;
-	STR vinit;
 	STR	s;
+	STR classname=NULL;
+	CLabel* pLabel;
 
+	ptr=GrabLabel(pLine);									// grab ptr name
 	if(!ptr)
 	{
 		g_Log.Error("Expected syntax: DELETE ptr",ERR_ENDLINE);
 		return 1;
 	}
+	pLabel=g_Symbols.FindLabel(ptr,1);						// make sure ptr exists
+	if(!pLabel)												// label not found on pass 2
+	{
+		if(g_Symbols.Pass>1) g_Log.Error("Pointer not found",ERR_ENDLINE);
+		return 1;
+	}
+	else if(!(pLabel->m_Flags&LF_PTR)||!(pLabel->m_pClass))
+	{
+		if(g_Symbols.Pass>1) g_Log.Error("Label should be a pointer to an object",ERR_ENDLINE);
+		return 1;
+	}
+	else
+		classname=pLabel->m_pClass->m_Name;
 
-	s=" BLWP @OODEL\n DATA ";								// BLWP @OODEL
+	s=" BLWP @OODEL\n CTE DATA ";							// BLWP @OODEL
 	s=_strcata(s,ptr);										// DATA PTR,VINIT
-	s=_strcata(s,",",1);
-	s=_strcata(s,vinit,1);									// TODO: find vinit
+	s=_strcata(s,",$INICLASS:",1);										
+	s=_strcata(s,classname,1);								// coin $INICLASS:classname							
 
 	m_NewDel.Reset(3);
 	m_NewDel.AppendLine(s);
@@ -4908,8 +5513,9 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 {
 	int immed,res,i;
 	int	type1,type2;	// 0: @xxxx, 1:Rx 2:*Rx, 3:*Rx+, 4:@xxxx(Rx) 5:immediate 6:"text" 7:@object.member 8:*pointer->member 9:*Rx->class:member 10: *pointer
-	int size,size1,size2,offset,grain;
+	int size,size1,size2,offset,grain,wr1,wr2;
 	int saveR1=0,saveR2=0,ok=0;
+	int whole1=0,whole2=0,flags=0;
 	STR s=NULL;
 	STR pt;
 	STR opcode=NULL;
@@ -4937,6 +5543,7 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 	CLabel* pLab2=NULL;
 	CLabel* pLab;
 	CValue val;
+	CClass* pClass;
 
 	grain=2;												// by default wordwise
 
@@ -5006,6 +5613,7 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 	while(1)												// to handle errors
 	{
 		// Parse source argument
+
 		if(command!=2)										// not GETRETVAL: source must be parsed
 		{
 			if(**pLine=='@')								// @variable+offset(Rx) or @object.member  or @immediate(Rx)
@@ -5030,7 +5638,7 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 				else
 				{
 					s=GrabLabel(pLine);
-					pLab1=g_Symbols.FindLabel(s);			// find variable (no scope)
+					pLab1=g_Symbols.FindLabel(s,1);			// find variable (add scope)
 					if(pLab1==NULL)
 					{
 						g_Log.Error("Label not found for source argument",ERR_ENDLINE);
@@ -5045,7 +5653,8 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 							type1=0;						// back to @variable notation
 							var1=_strdup(s);
 							free(s);
-							size1=pLab1->m_Size;			// will copy entire object data space, including v-table...
+							size1=pLab1->m_Size;			// will copy entire object data space, including v-table
+							whole1=1;						// remember this
 						}
 						else
 						{
@@ -5095,11 +5704,12 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 				pt=*pLine;									// remember this point
 				FindSeps(pLine,"-+ ,\t\n");
 				pointer1=_strclip(pt,*pLine);				// grab pointer or register name
-				if( ((strlen(pointer1)==1)&&(pointer1[0]>='0')&&(pointer1[0]<='9')) ||
-					((strlen(pointer1)==2)&&(pointer1[0]=='1')&&(pointer1[1]>='0')&&(pointer1[1]<='5')) ||
-					((strlen(pointer1)==2)&&(pointer1[0]=='R')&&(pointer1[1]>='0')&&(pointer1[1]<='9')) ||
-					((strlen(pointer1)==3)&&(pointer1[0]=='R')&&(pointer1[1]=='1')&&(pointer1[2]>='0')&&(pointer1[2]<='5')))
-				{											// valid register name
+				if(pointer1[0]=='R')
+					i=sscanf(pointer1,"R%d",&wr1);			// grab register number
+				else
+					i=sscanf(pointer1,"%d",&wr1);			// grab register number (no prefix)
+				if((i==1)&&(wr1>=0)&&(wr1<=15))				// valid register
+				{
 					if((**pLine=='-')&&((*pLine)[1]=='>'))	// *Rx->class:member
 					{
 						type1=9;
@@ -5141,7 +5751,7 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 				else										// invalid register name: must be *pointer->member
 				{
 					type1=8;
-					pLab1=g_Symbols.FindLabel(pointer1);	// find pointer
+					pLab1=g_Symbols.FindLabel(pointer1,1);	// find pointer
 					if((pLab1==NULL)||(pLab1->m_pClass==NULL))
 					{
 						g_Log.Error("Label not found or not a pointer",ERR_ENDLINE);
@@ -5151,6 +5761,7 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 					if((**pLine!='-')||((*pLine)[1]!='>'))	// no -> operator: entire object
 					{
 						size1=pLab1->m_pClass->m_Size;		// get size of object
+						whole1=1;							// remember we're copying the entire object
 					}
 					else									// *pointer->member
 					{
@@ -5243,7 +5854,7 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 				else
 				{
 					s=GrabLabel(pLine);
-					pLab2=g_Symbols.FindLabel(s);			// find variable
+					pLab2=g_Symbols.FindLabel(s,1);			// find variable
 					if(pLab2==NULL)
 					{
 						g_Log.Error("Label not found for destination argument",ERR_ENDLINE);
@@ -5259,6 +5870,7 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 							var2=_strdup(s);
 							free(s);
 							size2=pLab2->m_Size;			// will copy entire object data space, including v-table...
+							whole2=1;						// remember this
 						}
 						else
 						{
@@ -5308,11 +5920,12 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 				pt=*pLine;									// remember this point
 				FindSeps(pLine,"-+ \t\n");
 				pointer2=_strclip(pt,*pLine);				// grab pointer or register name
-				if( ((strlen(pointer2)==1)&&(pointer2[0]>='0')&&(pointer2[0]<='9')) ||
-					((strlen(pointer2)==2)&&(pointer2[0]=='1')&&(pointer2[1]>='0')&&(pointer2[1]<='5')) ||
-					((strlen(pointer2)==2)&&(pointer2[0]=='R')&&(pointer2[1]>='0')&&(pointer2[1]<='9')) ||
-					((strlen(pointer2)==3)&&(pointer2[0]=='R')&&(pointer2[1]=='1')&&(pointer2[2]>='0')&&(pointer2[2]<='5')))
-				{											// valid register name
+				if(pointer2[0]=='R')
+					i=sscanf(pointer2,"R%d",&wr2);			// grab register number
+				else
+					i=sscanf(pointer2,"%d",&wr2);			// grab register number (no prefix)
+				if((i==1)&&(wr2>=0)&&(wr2<=15))				// valid register
+				{
 					if((**pLine=='-')&&((*pLine)[1]=='>'))	// *Rx->class:member
 					{
 						type2=9;
@@ -5354,7 +5967,7 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 				else										// invalid register name: must be *pointer->member
 				{
 					type2=8;
-					pLab2=g_Symbols.FindLabel(pointer2);	// find pointer
+					pLab2=g_Symbols.FindLabel(pointer2,1);	// find pointer
 					if((pLab2==NULL)||(pLab2->m_pClass==NULL))
 					{
 						g_Log.Error("Label not found or not a pointer",ERR_ENDLINE);
@@ -5364,6 +5977,7 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 					if((**pLine!='-')||((*pLine)[1]!='>'))	// no -> operator: entire object
 					{
 						size2=pLab2->m_pClass->m_Size;		// get size of object
+						whole2=1;							// remember we're copying whole object
 					}
 					else									// *pointer->member
 					{
@@ -5397,6 +6011,7 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 		ok=1;												// no error
 		break;												// exit while loop
 	} // while
+
 	if(!ok)													// an error occured
 	{
 		if(object1) free(object1);							// clean up string constants
@@ -5417,8 +6032,72 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 		return 1;
 	}
 	
+	// Copy entire object via copy constructor
 
-	// Generate code to copy data from source to destination
+	if((whole1||whole2)&&(whole1||(type1==2))&&(whole2||(type2==2)))
+	{	
+		if(pLab1&&pLab2)									// check if classes are compatible
+		{
+			for(pClass=pLab1->m_pClass;pClass!=pLab2->m_pClass;pClass=pClass->m_pBaseClass);
+			if(pClass==NULL)
+			{
+					g_Log.Error("Imcompatible classes, cannot copy object",ERR_ENDLINE);
+					return 1;
+			}
+		}
+		i=0;												// coin flag word
+		if(type1==2)										// source is *R
+		{
+			i|=0x8000;										// set flag	
+			i|=(wr1<<8)&0x0F00;								// add register number
+		}
+		else if(type1==8) i|=0x4000;						// source is *pointer
+	
+		if(type2==2)										// dest is *R
+		{
+			i|=0x2000;										// set flag	
+			i|=wr2&0x000F;									// add register number
+		}
+		else if(type2==8) i|=0x1000;						// dest is *pointer
+		_itoa(i,buf,10);									// make it a string
+		
+		if((pLab1&&pLab1->m_pClass->m_pMembers->Find("RTOR"))||(pLab2&&pLab2->m_pClass->m_pMembers->Find("RTOR"))) 	
+		{													// there is a replicator
+			pMacro->AppendLine(" BLWP @OORTOR");			// write command to macro
+			s=_strcata(" CTE DATA ",buf);					// flag word
+			pMacro->AppendLine(s);							// append to macro
+			free(s);
+			if(whole1)										// source is not register
+			{
+				if(type1==0)
+					s=_strcata(" CTE DATA ",var1);			// source object
+				else
+					s=_strcata(" CTE DATA ",pointer1);		// source pointer
+				pMacro->AppendLine(s);						// append to macro
+				free(s);
+			}
+			if(whole2)										// dest is not register
+			{
+				if(type2==0)
+					s=_strcata(" CTE DATA ",var2);			// dest object
+				else
+					s=_strcata(" CTE DATA ",pointer2);		// dest pointer
+				pMacro->AppendLine(s);						// append to macro
+				free(s);
+			}
+			if(pLab1)
+				s=_strcata(" CTE DATA RTOR:",pLab1->m_pClass->m_Name);	// RTOR:classname
+			else if(pLab2)
+				s=_strcata(" CTE DATA RTOR:",pLab2->m_pClass->m_Name);	// RTOR:classname
+			pMacro->AppendLine(s);							// write to macro
+			free(s);
+			size1=size2=0;									// trick to skip checks, temp registers and copy loop
+			pLab1=NULL;
+			type1=type2=0;
+		}
+	}
+
+	// Compatibility checks
 	
 	if(size1>size2)
 	{
@@ -5448,10 +6127,10 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 			}
 		}
 	}
-	
+
 	// Prepare temporary registers for object access
 
-	if((type1==8)||(type2==8))								// temporary registers needed
+	if((type1==8)||(type2==8))							// temporary registers needed
 	{	
 		pLab=g_Symbols.FindLabel("TEMPR1");					// is first temp register defined ?
 		if(pLab&&(pLab->m_Value&0x000F))					// and not R0 ?
@@ -5515,9 +6194,10 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 			pMacro->AppendLine(s);							// write it to macro
 			free(s);
 		}
-	}
+	} // temp registers
 
-	if((type1==0)&&(pLab1->m_Flags&LF_OBJECT)&&(type2==0)&&(pLab2->m_Flags&LF_OBJECT)&&(pLab1->m_pClass==pLab2->m_pClass)); //TODO
+
+	// Copy source into destination
 
 	for(offset=0;offset<size;offset+=grain)					// copy word by word or byte by byte
 	{
@@ -5719,6 +6399,8 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 		s=NULL;
 	} // for	
 
+	// Restore temporary registers
+	
 	if(command==1)											// for PASSPARAMS only
 	{
 		if(pImmed) *pImmed=immed;							// save current offset in IMMEDATA							
@@ -5740,6 +6422,8 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 			pMacro->AppendLine("OVERIM");
 		}
 	}
+
+	// Invoke macro
 
 	if(object1) free(object1);								// clean up string constants
 	if(member1) free(member1);
@@ -5769,25 +6453,28 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 	return 0;
 }
 
-// TODO: CTOR, DTOR, RTOR (change MOVE)
-
-// PROBLEM: for member PROC, variables are common to all objects (i.e. static by default). But space reserved in object data space.
-// PROBLEM: how to init objects placed on stack (declared as variables in a stacked proc) ?
-// PROBLEM: how to init objects that are members of other objects ? Make it illegal ?
+// PROBLEM: how to init objects placed on stack (i.e. declared as variables in a stacked proc) ? Make it illegal ?
 
 // TODO: debug STRUCT
+// TODO: check TYPEDEF STRUCT
 // TODO: structure declaration, complex types (recurrence?)
-// TODO: segment-local procs and classes. Clone.
+// TODO: init data: check if type matches
+// TODO: data labels. Check value at pass 2 won't work for stacked variables.
 
-// TODO: rearrange label flags so user can have private flags in call type
+// TODO: CALL ajust scope parameter to look for member proc
+// TODO: MOVE accept arrays, structures, whole objects, absolute addreses
+
+// TODO: macro commands REPEAT WHILE FOR
+
+// TODO: rearrange label flags so user can have private flags in call type (or add user-defined flag word?)
+// TODO: Calltype flags: NEAR/FAR, GLOBAL/MEMBER/STATIC, VIRTUAL/FINAL, ADDRESS/REG/REGINC/INDEXED/OFFSET/INDIRECT/OBJECT/PTR, # of arguments?
 // TODO: finer distribution of error codes, restrict to pass 1 as parameter
 
-// TODO: decide if non-virtual BL proc should be in v-table
-// TODO: define OOSTAK in segment commands ?
-// TODO: inner classes ? 
+// DECIDE: decide if non-virtual BL proc should be in v-table
+// DECIDE: inner classes ? 
 
-// TODO: init file with all predefined labels, types, macros, etc.
-// TODO: Calltype flags: NEAR/FAR, GLOBAL/MEMBER/STATIC, VIRTUAL/FINAL, ADDRESS/REG/REGINC/INDEXED/OFFSET/INDIRECT/OBJECT/PTR, # of arguments?
+
+// Debugger BUG99 tasks tab in project window: TODO, BUG, FEATURE/WISH, PROBLEM, DECIDE, CHECK
 
 
 

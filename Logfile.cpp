@@ -24,6 +24,7 @@ CLogfile::CLogfile()
 {
 	m_ErrLevel=ERR_ENDLINE;
 	m_WarnLevel=ERR_BENIGN;
+	m_FatalLevel=ERR_FATAL;
 }
 
 //--------------------------------------------------------
@@ -71,9 +72,14 @@ int CLogfile::Open(char* filename,int append)
 void CLogfile::Error(STR message, int level, int pass)
 {
 	char buffer[80];
+	CChain* pChain;
 
 	if((level>m_WarnLevel)&&(((pass&0x01)&&(g_Symbols.Pass<2))||((pass&0x02)&&(g_Symbols.Pass>1))))
 	{
+		for(pChain=&m_Ignored;pChain!=NULL;pChain=pChain->m_pNext)	// checked if message was suppressed
+		{
+			if((pChain->m_Name)&&(strstr(message,pChain->m_Name))) return;
+		}
 		if(level>m_ErrLevel)								// announce either error or warning
 			m_File.write("Error: ",7);
 		else
@@ -110,7 +116,7 @@ void CLogfile::Error(STR message, int level, int pass)
 		}
 	}
 
-	if(level>m_ErrLevel)
+	if(level>m_FatalLevel)
 		throw level;
 }
 

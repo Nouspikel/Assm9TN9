@@ -9,6 +9,8 @@ public:
 	CLogfile(char* filename);								// constructor with file name
 	int Open(char* filename,int append=0);					// open the file
 
-	int m_WarnLevel;										// warning level: issue message
-	int m_ErrLevel;											// error level: abort processing
+	int m_WarnLevel;										// issue message
+	int m_ErrLevel;											// announce error instead of warning
+	int	m_FatalLevel;										// abort processing
+	CChain m_Ignored;										// ignored error messages
 };

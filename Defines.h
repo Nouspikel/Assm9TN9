@@ -41,6 +41,7 @@
 #define LF_OBJECT 0x00000400
 #define LF_INTERFACE 0x00000800
 #define LF_MEMBER 0x00001000
+#define LF_INITCTOR 0x01000000
 
 // Value flags
 #define VF_CONST 0x80000000
@@ -112,12 +113,12 @@
 #define ERR_COMMENT 1
 
 // Call types
-#define CT_SYMBOLIC 0
-#define CT_INDIRECT 1
-#define CT_OBJECT 2
-#define CT_PTR 3
-#define CT_REGISTER 4
-#define CT_REGPTR 5
+	#define CT_SYMBOLIC 0
+	#define CT_INDIRECT 1
+	#define CT_OBJECT 2
+	#define CT_PTR 3
+	#define CT_REGISTER 4
+	#define CT_REGPTR 5
 
 
 

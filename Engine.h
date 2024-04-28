@@ -19,11 +19,11 @@ public:
 //	CLabel* MakeLabel(STR Name, CType* pType, STR scope);	// create label with a scope
 	int ParseCall(STR* pLine, STR macroname);				// parse a proc call
 	int DeclareData(STR label, STR opcode,PTR payload, STR* pLine);		// data declaration inline
-	int DeclareArray(CLabel* pLabel, CType* pType, int grain, STR* pLine);
+	int DeclareArray(CLabel* pLabel, STR* pLine);
 	int DeclareObject(STR label, CClass* pClass,STR* pLine);	// object inline declaration
 	int InitData(CType* pType, int grain, STR* pLine, int inarray=0, int isptr=0);		// data initialization on declaration line
-	int InitArray(STR* pLine, CLabel* pLabel, int ofptrs);	// array initialization on declaration line
-	int InitObject(CClass* pClass, STR* pLine, int inarray=0);		// object initialization on declaration line
+	int InitArray(STR* pLine, CLabel* pLabel, int ofwhat);	// array initialization on declaration line
+	int InitObject(CClass* pClass, STR* pLine, CLabel* pLabel, int arraysize=-1);		// object initialization on declaration line
 	CValue ResolveName(STR* pLine, int digits=4);			// resolve label name (override CParser)
 	static void ListObjects(CAVLnode* pNode, int i);				// generate object intialization list
 
@@ -61,6 +61,7 @@ public:
 	int Namespace(STR label, STR cmd, STR* pLine);
 	int NewObject(STR label, STR cmd, STR* pLine);
 	int Params(STR label, STR cmd, STR* pLine);
+	int Pragma(STR label, STR cmd, STR* pLine);
 	int Proc(STR label, STR cmd, STR* pLine);
 	int PutRetval(STR label, STR cmd, STR* pLine);
 	int Ref(STR label, STR cmd, STR* pLine);

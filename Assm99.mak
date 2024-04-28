@@ -62,7 +62,6 @@ CLEAN :
 	-@erase "$(INTDIR)\Parser.obj"
 	-@erase "$(INTDIR)\Script.obj"
 	-@erase "$(INTDIR)\Source.obj"
-	-@erase "$(INTDIR)\Strings.obj"
 	-@erase "$(INTDIR)\Symbols.obj"
 	-@erase "$(INTDIR)\TMS9900.obj"
 	-@erase "$(INTDIR)\Trees.obj"
@@ -103,7 +102,6 @@ LINK32_OBJS= \
 	"$(INTDIR)\Parser.obj" \
 	"$(INTDIR)\Script.obj" \
 	"$(INTDIR)\Source.obj" \
-	"$(INTDIR)\Strings.obj" \
 	"$(INTDIR)\Symbols.obj" \
 	"$(INTDIR)\TMS9900.obj" \
 	"$(INTDIR)\Trees.obj"
@@ -141,7 +139,6 @@ CLEAN :
 	-@erase "$(INTDIR)\Parser.obj"
 	-@erase "$(INTDIR)\Script.obj"
 	-@erase "$(INTDIR)\Source.obj"
-	-@erase "$(INTDIR)\Strings.obj"
 	-@erase "$(INTDIR)\Symbols.obj"
 	-@erase "$(INTDIR)\TMS9900.obj"
 	-@erase "$(INTDIR)\Trees.obj"
@@ -186,7 +183,6 @@ LINK32_OBJS= \
 	"$(INTDIR)\Parser.obj" \
 	"$(INTDIR)\Script.obj" \
 	"$(INTDIR)\Source.obj" \
-	"$(INTDIR)\Strings.obj" \
 	"$(INTDIR)\Symbols.obj" \
 	"$(INTDIR)\TMS9900.obj" \
 	"$(INTDIR)\Trees.obj"
@@ -476,18 +472,6 @@ DEP_CPP_CLASS=\
 	
 
 "$(INTDIR)\Class.obj" : $(SOURCE) $(DEP_CPP_CLASS) "$(INTDIR)"
-
-
-# End Source File
-################################################################################
-# Begin Source File
-
-SOURCE=.\Strings.cpp
-DEP_CPP_STRIN=\
-	".\Strings.h"\
-	
-
-"$(INTDIR)\Strings.obj" : $(SOURCE) $(DEP_CPP_STRIN) "$(INTDIR)"
 
 
 # End Source File

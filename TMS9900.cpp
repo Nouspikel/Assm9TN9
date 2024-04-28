@@ -365,6 +365,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 	STR member=NULL;
 	CValue val,index;
 	int len,i,j;
+	STR Valid = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_$";	// valid label characters
 
 	if(**pLine=='$')										// special $ label
 	{
@@ -373,12 +374,12 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 			label=g_Symbols.NextAnonym();					// get its name
 		else if(**pLine=='<')								// $< means previous $$ label
 			label=g_Symbols.PrevAnonym();					// get its name
-		else if(!strchr(" \t\n,;",**pLine))					// error illegal $name
+		else if(strchr(Valid,**pLine))						// next char is a valid label char
 		{
-			g_Log.Error("Illegal $ label name",ERR_ENDLINE);
-			return val;
+			(*pLine)--;										// back to $ char
+			label=GrabLabel(pLine,"@:#");					// isolate label name
 		}
-		else
+		else												// $ alone
 		{
 			val.Value=g_Symbols.pCurSeg->m_PC;				// $ alone means current counter
 			val.Flags=(g_Symbols.pCurSeg->m_Number&VF_SEGMASK);	// segment it belongs to
@@ -387,7 +388,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 	}
 	else
 	{
-		label=GrabLabel(pLine,"@:");						// isolate label name
+		label=GrabLabel(pLine,"@:#");						// isolate label name
 		if(!label) return val;								// error: end of line or malloc error
 	}
 
@@ -414,7 +415,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 		else
 		{
 			pClass=g_Symbols.pCurClass->m_pBaseClass;
-			label=GrabLabel(pLine,"@:");					// isolate label name
+			label=GrabLabel(pLine,"@:#");					// isolate label name
 			if(!label) return val;							// error: end of line (or malloc error)
 			if(strchr(label,':'))							// class provided
 			{
@@ -424,7 +425,6 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 		}
 	}
 
-
 	pNode=g_Symbols.Aliases.find(label);					// check if matches a text alias
 	if(pNode)												// alias found
 	{
@@ -433,7 +433,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 		len=strlen(line);									// remember text size
 		old=line=_strcata(line,*pLine);						// add what's left on the line
 		if(!line) ;											// error: malloc
-		val=EvalExpression(&line,digits);					// evaluate this (possibly recursive)
+		val=EvalExpression(&line,digits,1);					// evaluate this (possibly recursive)
 		(*pLine)+=(line)-(old)-len;							// adjust line ptr, how many chars were used up
 		free(old);											// housekeeping
 		free(label);
@@ -457,8 +457,10 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 	if(pLabel->m_pSegment)									// unless it's an EQU label
 	{
 		val.Flags=(pLabel->m_pSegment->m_Number&VF_SEGMASK);	// set segment number
-		if((pLabel->m_pSegment->m_Number!=SN_AORG)&&(pLabel->m_pSegment->m_Number!=SN_NONE))
-			val.Flags|=VF_RELOC;							// add reloc flag unless it's AORG or EQUate
+		if((pLabel->m_pSegment->m_Number!=SN_AORG)&&(pLabel->m_pSegment->m_Number!=SN_NONE)&&!(pLabel->m_Flags&LF_MEMBER))
+			val.Flags|=VF_RELOC;							// add reloc flag unless it's AORG or EQUate or a proc member
+		else
+			val.Flags|=(SN_NONE&VF_SEGMASK);				// otherwise set "no segment" flag
 		if((pLabel->m_Flags&LF_LOCAL)&&(g_Symbols.pCurSeg)&&(pLabel->m_pSegment!=g_Symbols.pCurSeg)&&(pLabel->m_pSegment!=g_Symbols.pCurSeg->m_pDataseg))
 		{
 			g_Log.Error("LOCAL label accessed from another segment",ERR_ENDLINE);

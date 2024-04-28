@@ -600,12 +600,13 @@ CMacro* CCalltype::Add(CMacro* pMacro, int type, STR name)
 		}
 		else													// there are others										
 		{
-			for(pMac=m_pCaller;pMac!=NULL;pMac=pMac->m_pNext)	// see if it already exists
+			for(pMac=m_pCaller;;pMac=pMac->m_pNext)				// see if it already exists
 			{
 				if(strcmp(pMac->m_Name,name)==0)				// found it
 					return pMac;
+				if(pMac->m_pNext==NULL) break;					// no more, stay on last
 			}
-			if(pMacro) pMac->m_pNext=pMacro;					// not found: append this one
+			pMac->m_pNext=pMacro;								// not found: append this one
 			return pMacro;
 		}
 		break;
@@ -617,12 +618,13 @@ CMacro* CCalltype::Add(CMacro* pMacro, int type, STR name)
 		}
 		else													// there are others										
 		{
-			for(pMac=m_pEpilog;pMac!=NULL;pMac=pMac->m_pNext)	// see if it already exists
+			for(pMac=m_pEpilog;;pMac=pMac->m_pNext)				// see if it already exists
 			{
 				if(strcmp(pMac->m_Name,name)==0)				// found it
 					return pMac;
+				if(pMac->m_pNext==NULL) break;					// no more, stay on last
 			}
-			if(pMacro) pMac->m_pNext=pMacro;					// not found: append this one
+			pMac->m_pNext=pMacro;								// not found: append this one
 			return pMacro;
 		}
 		break;
