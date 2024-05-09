@@ -501,6 +501,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 
 		if(**pLine=='.')									// member syntax
 		{
+			i=-1;											// reset dimension counter
 			(*pLine)++;										// skip the dot
 			member=GrabLabel(pLine);
 			if(member[0]=='$')								// special syntax
@@ -568,9 +569,9 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 			for(pMbr=pLabel->m_pMembers;pMbr;pMbr=pMbr->m_pNext)	// iterate list of members
 			{
 				if(pMbr->m_pLabel==NULL) continue;			// should never happen
-				if(strcmp(pMbr->m_pLabel->m_Name,member)==0)			// find member by name
+				if(strcmp(pMbr->m_pLabel->m_Name,member)==0)	// find member by name
 				{
-					val.Value+=pMbr->m_pLabel->m_Size;		// found: add its offset
+					val.Value+=pMbr->m_pLabel->m_Value;		// found: add its offset
 					val.pLabel=pMbr->m_pLabel;
 					break;									// and stop looking
 				}

@@ -51,13 +51,26 @@ CLabel::CLabel(STR name, CType* pType, CSegment* pSegment)
 	m_Name=_strdup(name);									// save name and other info
 	m_pType=pType;
 	m_pClass=NULL;
-	m_Size=0;
 	m_Value=0;
 	m_Flags=0;	
 	m_pCalltype=NULL;
-	m_pMembers=NULL;
 	m_pSegment=pSegment;
-	m_Dim[0]=m_Dim[1]=m_Dim[2]=m_Dim[3]=0;
+	m_pMembers=NULL;
+	if(pType)
+	{
+		m_Size=pType->m_Size;
+		m_Dim[0]=pType->m_Dim[0];
+		m_Dim[1]=pType->m_Dim[1];
+		m_Dim[2]=pType->m_Dim[2];
+		m_Dim[3]=pType->m_Dim[3];
+		if(pType->m_pMembers)
+			m_pMembers=new CChain(pType->m_pMembers);
+	}
+	else
+	{
+		m_Size=0;
+		m_Dim[0]=m_Dim[1]=m_Dim[2]=m_Dim[3]=0;
+	}
 }
 
 //--------------------------------------------------------
@@ -88,10 +101,23 @@ CLabel::CLabel(STR name, int value, CSegment* pSegment, CType* pType, CClass* pC
 	m_pSegment=pSegment;
 	m_pType=pType;
 	m_pClass=pClass;
-	m_Size=0;
 	m_pCalltype=NULL;
 	m_pMembers=NULL;
-	m_Dim[0]=m_Dim[1]=m_Dim[2]=m_Dim[3]=0;
+	if(pType)
+	{
+		m_Size=pType->m_Size;
+		m_Dim[0]=pType->m_Dim[0];
+		m_Dim[1]=pType->m_Dim[1];
+		m_Dim[2]=pType->m_Dim[2];
+		m_Dim[3]=pType->m_Dim[3];
+		if(pType->m_pMembers)
+			m_pMembers=new CChain(pType->m_pMembers);
+	}
+	else
+	{
+		m_Size=0;
+		m_Dim[0]=m_Dim[1]=m_Dim[2]=m_Dim[3]=0;
+	}
 	if(pClass)
 		m_Flags=LF_OBJECT;
 	else
@@ -171,6 +197,7 @@ CType::CType()
 	m_Min=0;
 	m_Max=0;
 	m_Step=0;
+	m_Dim[0]=m_Dim[1]=m_Dim[2]=m_Dim[3]=0;
 }
 
 //--------------------------------------------------------
@@ -187,6 +214,7 @@ CType::CType(STR name)
 	m_Min=0;
 	m_Max=0;
 	m_Step=0;
+	m_Dim[0]=m_Dim[1]=m_Dim[2]=m_Dim[3]=0;
 }
 
 //--------------------------------------------------------
@@ -205,6 +233,7 @@ CType::CType(STR name, int size, int align, int demand, int forbid, int allow)
 	m_Min=0;
 	m_Max=0;
 	m_Step=0;
+	m_Dim[0]=m_Dim[1]=m_Dim[2]=m_Dim[3]=0;
 }
 
 //--------------------------------------------------------

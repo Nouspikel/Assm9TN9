@@ -37,18 +37,13 @@ CEngine::CEngine()
 {
 	STR Commands[]={"ALIAS","ALIGN","ALLOW","AORG","CALLDEF","CALLER","CEND","CLASS","CLONE","CONST","COPY","CSEG","CTE","DEF","DELETE","DEMAND","DEND","DSEG",
 		"ELIF","ELSE","ELSEIF","END","ENDC","ENDIF","ENDM","ENDN","ENDP","ENDT","ENUM","EPILOG","EQU","EVEN","FINAL","FLAGS","FORBID","FORWARD","FRIEND","GLOBAL","IF","IMPLEMENTS",
-		"INCLUDE","INTERFACE","LOCAL","MACRO","MOVE","MUTABLE","NAMESPACE","NEW","OPTIONS","PARAMS","PEND","PRAGMA","PRIVATE","PROC","PROCW","PROLOG","PROTECTED","PSEG","PUBLIC","PUTRETVAL",
-		"REF","REQU","RETVAL","RORG","SIZE","SREF","STATIC","STRUCT","TYPEDEF","UNION","USES","USING","VALID","VAR"};
+		"INCLUDE","INTERFACE","LOCAL","LOOP","MACRO","MOVE","MUTABLE","NAMESPACE","NEW","OPTIONS","PARAMS","PEND","PRAGMA","PRIVATE","PROC","PROCW","PROLOG","PROTECTED","PSEG","PUBLIC","PUTRETVAL",
+		"REF","REPEAT","REQU","RETVAL","RORG","SIZE","SREF","STATIC","STRUCT","TYPEDEF","UNION","UNTIL","USES","USING","VALID","VAR","WHILE"};
 
 	PFCT Values[]={Alias,Align,Allow,Aorg,CallDef,Macro,SegEnd,Class,Clone,VarCte,Include,Segment,VarCte,Def,DeleteObject,Demand,SegEnd,Segment,
 		EndBlock,EndBlock,EndBlock,EndBlock,EndClass,EndBlock,EndBlock,EndNamespace,EndProc,EndType,Enum,Macro,Equate,Even,VarCte,Enum,Forbid,Forward,Friend,VarCte,Ifs,Implements,
-		Include,Class,VarCte,Macro,Move,VarCte,Namespace,NewObject,0,Params,SegEnd,Pragma,VarCte,Proc,Proc,Macro,VarCte,Segment,VarCte,PutRetval,
-		Ref,Equate,Retval,Rorg,Size,Ref,VarCte,Struct,Typdef,Struct,Uses,Using,Valid,VarCte}; 
-
-	
-	
-	CCalltype* pCalltype;
-	CMacro* pMacro;
+		Include,Class,VarCte,Ifs,Macro,Move,VarCte,Namespace,NewObject,0,Params,SegEnd,Pragma,VarCte,Proc,Proc,Macro,VarCte,Segment,VarCte,PutRetval,
+		Ref,Macro,Equate,Retval,Rorg,Size,Ref,VarCte,Struct,Typdef,Struct,Ifs,Uses,Using,Valid,VarCte,Macro}; 
 
 	m_pTypedef=NULL;												// init member variables
 	m_pMacrobody=NULL;
@@ -62,8 +57,9 @@ CEngine::CEngine()
 	m_InCalldef=0;
 	m_InMacro=0;
 	m_CmdFlags=0;
-	
-	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,73);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
+	m_InLoop=0;	
+
+	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,77);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
 
 	STR Macnames[]={"GETRETVAL","IMMEDATA","PASSPARAMS","PUTRETVAL"};
 	CMacro* Macptrs[]={&m_GetRetval,&m_ImmedData,&m_PassParams,&m_PutRetval};
@@ -74,6 +70,15 @@ CEngine::CEngine()
 	m_ImmedData.Declare("IMMEDATA",NULL);
 	g_Symbols.Macros.create_balanced((STR*)&Macnames,(PTR*)&Macptrs,0,3);	// add it to macro tree
 	m_NewDel.Declare("MOVE",NULL);							// this one is not in the tree
+}
+
+//--------------------------------------------------------
+// Finish initialization in case g_Symbols resets all tables
+//--------------------------------------------------------
+void CEngine::Init()
+{	
+	CCalltype* pCalltype;
+	CMacro* pMacro;
 
 	m_pTypeEquate=new CType("EQUATE",2,2);					// create default type objects
 	g_Symbols.Types.insert(m_pTypeEquate->m_Name,(PTR)m_pTypeEquate);		// insert it into tree
@@ -104,6 +109,31 @@ CEngine::CEngine()
 	pMacro->AppendLine(" RTWP");							// add line to macro body
 	pMacro->Declare("RETURN","");							// give name, process argument declaration
 
+	Reset();
+}
+
+//--------------------------------------------------------
+// Enter next pass
+//--------------------------------------------------------
+void CEngine::Reset()
+{
+	m_PassParams.m_Invocations=0;							// reset invocation counters for special macros (not in tree)
+	m_GetRetval.m_Invocations=0;						
+	m_PutRetval.m_Invocations=0;						
+	m_ImmedData.m_Invocations=0;
+	m_NewDel.m_Invocations=0;
+	m_CmdFlags=0;
+	m_pTypedef=NULL;				
+	m_pMacrobody=NULL;
+	m_pLabel=NULL;
+	m_pCalltype=NULL;
+	m_TypeType=0;
+	m_CurrFlags=0;	
+	m_MacroNumber=0;
+	m_Depth=0;
+	m_InCalldef=0;
+	m_InMacro=0;
+	m_NbLoops=0;
 }
 
 //--------------------------------------------------------
@@ -222,6 +252,68 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 					return ret;								// return the error code
 				}
 			}
+			else if(m_InLoop==1)							// REPEAT-UNTIL loop
+			{
+				m_pMacrobody->AppendLine(old);				// add line to macro body
+				if(strcmp(opcode,"UNTIL")==0)
+				{
+					if(m_NestedLoops)						// we're in a nested loop
+					{
+						m_NestedLoops--;					// decrease nesting level
+					}
+					else
+					{
+						pMac=m_pMacrobody;					// remember for later
+						m_InMacro=m_InLoop=0;				// end of macro body, clear flag
+						m_pMacrobody=NULL;					// clear ptr
+						pMac->Invoke(NULL,NULL);			// invoke it right away
+						if(ret=Parse(pMac,NULL))			// recursive call to process the macro body
+						{									// an error occured
+							if(filename)
+							{
+								g_Symbols.pSource=pOldSource;	// restore parent file ptr (if any)
+								g_Symbols.CurLine=NULL;		// no more current line
+							}
+							return ret;						// return the error code
+						}
+					}
+				}
+				else if(strcmp(opcode,"REPEAT")==0)			// nested loop
+				{
+					m_NestedLoops++;						// increase nesting level
+				}
+			}
+			else if(m_InLoop==2)							// WHILE-LOOP loop
+			{
+				m_pMacrobody->AppendLine(old);				// add line to macro body
+				if(strcmp(opcode,"LOOP")==0)
+				{
+					if(m_NestedLoops)						// we're in a nested loop
+					{
+						m_NestedLoops--;					// decrease nesting level
+					}
+					else
+					{
+						pMac=m_pMacrobody;					// remember for later
+						m_InMacro=m_InLoop=0;				// end of macro body, clear flag
+						m_pMacrobody=NULL;					// clear ptr
+						pMac->Invoke(NULL,NULL);			// invoke it right away
+						if(ret=Parse(pMac,NULL))			// recursive call to process the macro body
+						{									// an error occured
+							if(filename)
+							{
+								g_Symbols.pSource=pOldSource;	// restore parent file ptr (if any)
+								g_Symbols.CurLine=NULL;		// no more current line
+							}
+							return ret;						// return the error code
+						}
+					}
+				}
+				else if(strcmp(opcode,"WHILE")==0)			// nested loop
+				{
+					m_NestedLoops++;						// increase nesting level
+				}
+			}
 			else if(g_Symbols.Pass<2)						// only on pass 1
 				m_pMacrobody->AppendLine(old);				// add line to macro body
 			continue;										// next line
@@ -328,6 +420,7 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 
 		else if((pNode=m_Commands.find(opcode)))			// check if it's an assembler command
 		{
+			if(strcmp(opcode,"PRAGMA")!=0)	g_Symbols.IsInit();	// init symbols, if needed
 			ret=Command(label,opcode,pNode->payload,&line);	// yes: process it
 			switch(ret)										// handle some special cases upon return
 			{
@@ -520,10 +613,14 @@ int CEngine::Include(STR label, STR cmd, STR* pLine)
 //--------------------------------------------------------
 int CEngine::Macro(STR label, STR cmd, STR* pLine)
 {
+	char Buf[20];
+	char* pBuf=Buf;
+
+	CAVLnode* pNode;
 	STR caller="CALL";
 	STR epilog="RETURN";
 
-	if((strcmp(cmd,"MACRO")!=0)&&(m_InCalldef==0))		// PROLOG, EPILOG or CALLER
+	if((m_InCalldef==0)&&((strcmp(cmd,"PROLOG")==0)||(strcmp(cmd,"EPILOG")==0)||(strcmp(cmd,"CALLER")==0)))		// PROLOG, EPILOG or CALLER
 	{
 		g_Log.Error("PROLOG, EPILOG and CALLER only valid within a CALLDEF",ERR_ENDLINE);		
 		return 1;
@@ -540,10 +637,10 @@ int CEngine::Macro(STR label, STR cmd, STR* pLine)
 	}
 
 	m_InMacro=1;											// remember we're in a macro body
-	if(g_Symbols.Pass>1) return 0;							// skip it at pass 2
 
 	if(strcmp(cmd,"MACRO")==0)								// MACRO
 	{
+		if(g_Symbols.Pass>1) return 0;						// skip it at pass 2
 		if((label==NULL)||(*label==0))						// error: no name provided for macro
 		{
 			g_Log.Error("MACRO must have a name (missing label)",ERR_ENDLINE);		
@@ -556,6 +653,7 @@ int CEngine::Macro(STR label, STR cmd, STR* pLine)
 	}
 	else if(strcmp(cmd,"PROLOG")==0)						// PROLOG
 	{
+		if(g_Symbols.Pass>1) return 0;						// skip it at pass 2
 		if(m_pCalltype->m_pProlog!=NULL)
 		{
 			g_Log.Error("Overwriting existing $PROLOG macro",ERR_WARNING);	
@@ -573,6 +671,7 @@ int CEngine::Macro(STR label, STR cmd, STR* pLine)
 	}
 	else if(strcmp(cmd,"CALLER")==0)						// CALLER
 	{
+		if(g_Symbols.Pass>1) return 0;						// skip it at pass 2
 		if((label!=NULL)&&(*label!=0))						// name provided
 			caller=label;									// use it
 
@@ -591,6 +690,7 @@ int CEngine::Macro(STR label, STR cmd, STR* pLine)
 	}
 	else if(strcmp(cmd,"EPILOG")==0)						// EPILOG
 	{
+		if(g_Symbols.Pass>1) return 0;						// skip it at pass 2
 		if((label!=NULL)&&(*label!=0))						// name provided
 			epilog=label;									// use it
 
@@ -606,6 +706,35 @@ int CEngine::Macro(STR label, STR cmd, STR* pLine)
 			m_pMacrobody->Reset(0x03);						// forget contents and params	
 		}
 		m_pMacrobody->Declare(epilog,*pLine);				// give name, process argument declaration
+	}
+	else if((strcmp(cmd,"REPEAT")==0)||(strcmp(cmd,"WHILE")==0))	// repeat loop
+	{
+		if((label!=NULL)&&(*label!=0))						// label provided
+			g_Log.Error("Label ignored with REPEAT/WHILE/FOR",ERR_BENIGN);
+		if(strcmp(cmd,"REPEAT")==0)
+			m_InLoop=1;										// remember loop type
+		else if(strcmp(cmd,"WHILE")==0)
+			m_InLoop=2;										
+		m_NestedLoops=0;
+		m_NbLoops++;										// unique loop number
+		sprintf(pBuf,"$LOOP$%d",m_NbLoops);					// coin macro name
+
+		if(g_Symbols.Pass<2)								// pass 1
+		{								
+			m_pMacrobody=new CMacro;						// create new macro   // TODO: coin new macro name for nested loops
+			g_Symbols.Macros.insert(Buf,(PTR)m_pMacrobody);	// add it to macro tree
+			m_pMacrobody->Declare(Buf,NULL);				// no argument declaration
+		}
+		else												// pass 2
+		{
+			pNode=g_Symbols.Macros.find(Buf);				// find previous macro
+			m_pMacrobody=(CMacro*)pNode->payload;
+			m_pMacrobody->Reset(0x07);						// empty it
+		}
+		if(strcmp(cmd,"WHILE")==0)
+		{
+			Ifs(NULL,cmd,pLine);							// process the condition
+		}
 	}
 	return 0;
 }
@@ -642,6 +771,11 @@ int CEngine::Typdef(STR label, STR cmd, STR* pLine)
 	CType* pType;
 	CValue val;
 
+	if(g_Symbols.Pass>1)
+	{
+		m_pTypedef=(CType*)0x0001;							// trick to remember we're in a typedef
+		return 0;
+	}
 	if(m_pTypedef)
 	{
 		g_Log.Error("TYPEDEF command illegal within TYPEDEF/STRUCT/UNION block",ERR_ENDLINE);
@@ -701,7 +835,7 @@ int CEngine::Typdef(STR label, STR cmd, STR* pLine)
 		if(strcmp(clone,"STRUCT")==0)
 			m_TypeType=2;									// type = structure
 		else if(strcmp(clone,"UNION")==0)
-			m_TypeType=1;									// type = union
+			m_TypeType=3;									// type = union
 		else
 		{													// based on previous type
 
@@ -939,11 +1073,13 @@ int CEngine::Segment(STR label, STR cmd, STR* pLine)
 		{
 			Name="$BLANK";
 			segnb=SN_BLANK;
+			g_Log.Error("No quoted segment name provided. Defaulting to $BLANK common",ERR_BENIGN);
 		}
 		else if(strcmp(cmd,"DSEG")==0)
 		{
 			Name="$DATA";
 			segnb=SN_DATA;
+			g_Log.Error("No quoted segment name provided. Defaulting to $DATA",ERR_BENIGN);
 		}
 		else
 		{
@@ -1008,6 +1144,7 @@ int CEngine::Segment(STR label, STR cmd, STR* pLine)
 			pNode=g_Symbols.Segments.find("$DATA");			// default data segment is $DATA 
 			if(pNode&&pNode->payload)
 				pSegment->m_pDataseg=(CSegment*)pNode->payload;	// save it in code segment
+			g_Log.Error("No associated data segment provided. Defaulting to $DATA",ERR_BENIGN);
 		}
 		return 0;											// and done
 	}
@@ -1052,6 +1189,7 @@ int CEngine::Segment(STR label, STR cmd, STR* pLine)
 		pNode=g_Symbols.Segments.find("$DATA");				// default data segment is $DATA 
 		if(pNode&&pNode->payload)
 			pSegment->m_pDataseg=(CSegment*)pNode->payload;	// save it in code segment
+		g_Log.Error("No associated data segment provided. Defaulting to $DATA",ERR_BENIGN);
 		(*pLine)--;											// back on the comma
 	}
 	else (*pLine)--;
@@ -2240,7 +2378,37 @@ int CEngine::VarCte(STR label, STR keyword, STR* pLine)
 //--------------------------------------------------------
 int CEngine::Ifs(STR label, STR cmd, STR* pLine)
 {
-	if(EvalCondition(pLine,1))								// evaluate logical condition
+	if(strcmp(cmd,"UNTIL")==0)								// REPEAT-UNTIL loop
+	{
+		if(EvalCondition(pLine,1))							// evaluate logical condition
+		{													// true: exit macro
+			m_InLoop=0;
+			m_InMacro=0;									// end of macro body, clear flag
+			m_pMacrobody=NULL;								// clear ptr
+			return 0;
+		}
+		else												// false: repeat macro
+		{
+			g_Symbols.pCurMacro->Invoke(NULL,NULL);			// invoke it right away
+			return(Parse(g_Symbols.pCurMacro,NULL));		// recursive call to process the macro body
+		}
+	}
+	else if(strcmp(cmd,"WHILE")==0)							// WHILE-LOOP loop
+	{
+		if(EvalCondition(pLine,1))							// evaluate logical condition
+		{													// true: exit macro
+			g_Symbols.pCurMacro->Invoke(NULL,NULL);			// invoke it right away
+			return(Parse(g_Symbols.pCurMacro,NULL));		// recursive call to process the macro body
+		}
+		else												// false: repeat macro
+		{
+			m_InLoop=0;
+			m_InMacro=0;									// end of macro body, clear flag
+			m_pMacrobody=NULL;								// clear ptr
+			return 0;
+		}
+	}
+	else if(EvalCondition(pLine,1))								// evaluate logical condition
 		return 2;											// report true
 	else 
 		return 5;											// report false
@@ -2519,7 +2687,7 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 	STR s1;
 	STR old;
 
-	if((m_pTypedef)&&(m_TypeType>2))						// various language checks
+	if((m_pTypedef)&&(m_TypeType==1))						// various language checks
 	{
 		g_Log.Error("No data allowed within TYPEDEF",ERR_ENDLINE);
 		return 1;
@@ -2535,7 +2703,7 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 		return 1;
 	}
 
-	if(!m_pLabel)											// inside structure/union ?
+	if((!m_pLabel)&&(!m_pTypedef))							// inside structure/union ?
 	{														// no							
 		if((label==NULL)||(*label==0))						// no label provided
 		{
@@ -2616,7 +2784,7 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 		}
 		pLabel->m_Flags&=~LF_FORWARD;						// remove forward flag, if any
 	}
-	else													// inside structure/union
+	else													// inside structure/union or typedef
 	{
 		if((label==NULL)||(*label==0))						// no label provided
 		{
@@ -2624,23 +2792,44 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 				g_Log.Error("No name provided for stucture/union member",ERR_ENDLINE);
 			return 1;										// but always abort
 		}
-		if(g_Symbols.Pass<2)
+
+		if(m_pLabel)										// structure or union
 		{
-			if((m_pLabel->m_pMembers)&&(m_pLabel->m_pMembers->Find(label)))
-			{												// check if already exists among members
-				g_Log.Error("Member already exists within structure/union",ERR_ENDLINE);
-				return 1;										
-			}
-			else											// does not exist yet
+			if(g_Symbols.Pass<2)							// pass 1: create member
 			{
-				pLabel=new CLabel(label,pType,g_Symbols.pCurSeg);	// create label object
-				m_pLabel->m_pMembers=CChain::Add(pLabel,m_pLabel->m_pMembers,-1);  // add at end of chain
+				if((m_pLabel->m_pMembers)&&(m_pLabel->m_pMembers->Find(label)))
+				{											// check if already exists among members
+					g_Log.Error("Member already exists within structure/union",ERR_ENDLINE);
+					return 1;										
+				}
+				else										// does not exist yet
+				{
+					pLabel=new CLabel(label,pType,g_Symbols.pCurSeg);	// create label object
+					m_pLabel->m_pMembers=CChain::Add(pLabel,m_pLabel->m_pMembers,-1);  // add at end of chain
+				}
+			}
+			else if((m_pLabel->m_pMembers==NULL)||((pLabel=m_pLabel->m_pMembers->Find(label))==NULL))	// pass 2: get ptr
+			{												
+				g_Log.Error("Member of structure/union not found on pass 2",ERR_ENDLINE);
+				return 1;									// abort if not found (should never happen)										
 			}
 		}
-		else if((m_pLabel->m_pMembers==NULL)||((pLabel=m_pLabel->m_pMembers->Find(label))==NULL))	// pass 2: get ptr
-		{												
-			g_Log.Error("Member of structure/union not found on pass 2",ERR_ENDLINE);
-			return 1;										// abort if not found (should never happen)										
+		else												// typedef structure/union
+		{
+			if(g_Symbols.Pass<2)							// pass 1: create member
+			{
+				if((m_pTypedef->m_pMembers)&&(m_pTypedef->m_pMembers->Find(label)))
+				{												// check if already exists among members
+					g_Log.Error("Structure/union member already exists within type",ERR_ENDLINE);
+					return 1;										
+				}
+				else										// does not exist yet
+				{
+					pLabel=new CLabel(label,pType,g_Symbols.pCurSeg);	// create label object
+					m_pTypedef->m_pMembers=CChain::Add(pLabel,m_pTypedef->m_pMembers,-1);  // add at end of chain
+				}
+			}
+			else return 0;									// don't do anything on pass 2
 		}
 
 		if((**pLine=='[')||((**pLine=='*')&&((*pLine)[1]=='[')))	// array declaration ( DATA*[] is an array of pointers)
@@ -2665,16 +2854,34 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 
 		if(m_TypeType==2)									// structure
 		{
-			pLabel->m_Value=m_pLabel->m_Size;				// value = current offset in structure
-			m_pLabel->m_Size+=size;							// add size of member to total size
+			if(m_pLabel)									// pure STRUCT
+			{
+				pLabel->m_Value=m_pLabel->m_Size;			// value = current offset in structure
+				m_pLabel->m_Size+=size;						// add size of member to structure size
+			}
+			else											// TYPEDEF STRUCT
+			{
+				pLabel->m_Value=m_pTypedef->m_Size;			// value = current offset in type
+				m_pTypedef->m_Size+=size;					// add size of member to type size
+			}
 		}
 		else if(m_TypeType==3)								// union
 		{
 			pLabel->m_Value=0;								// offset is always zero
-			if(m_pLabel->m_Size>0)
-				g_Log.Error("Only one member of an UNION should be initialized",ERR_WARNING);
-			m_pLabel->m_Size=max(m_pLabel->m_Size,size);	// keep size of the largest member
+			if(m_pLabel)
+			{
+				if(m_pLabel->m_Size>0)
+					g_Log.Error("Only one member of an UNION should be initialized",ERR_WARNING);
+				m_pLabel->m_Size=max(m_pLabel->m_Size,size);	// keep size of the largest member
+			}
+			else											// typedef
+			{
+				if(m_pTypedef->m_Size>0)
+					g_Log.Error("Only one member of a TYPEDEF UNION should be initialized",ERR_WARNING);
+				m_pTypedef->m_Size=max(m_pTypedef->m_Size,size);	// keep size of the largest member
+			}
 		}
+
 		if((g_Symbols.Pass<2)&&(pLabel->m_Flags&LF_STACKVAR))	// stacked variable
 			pLabel->m_Value-=pLabel->m_Size;				// reserve its size on the stack
 
@@ -2688,7 +2895,7 @@ int CEngine::DeclareData(STR label, STR opcode, PTR payload, STR* pLine)
 //--------------------------------------------------------
 int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int isptr)
 {
-	int i,j,n,count;
+	int i,j,n,count=0;
 	CValue val;
 	char quote[]=".";
 	STR old;
@@ -2716,6 +2923,11 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 
 	if(isptr)												// pointer
 	{
+		if(m_pTypedef)
+		{
+			FindSeps(pLine,", \t}");						// skip init value
+			return 2;										// typedef structure: just report size
+		}
 		if(onstack)											// inside class declaration
 		{
 			if (g_Symbols.Pass<2) g_Symbols.pCurProc->m_Size+=2;	// reserve room in procedure stack
@@ -2747,26 +2959,73 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 			g_Output.EncodeWord(val.Value&0xFFFF,indata,val.Flags&VF_SEGMASK);	// encode pointer as a data word
 		}
 		return 2;											// and we're done
-	} // is pointer
+	} // pointer
 
-	if(pType->m_Size==0)									// variable type size
+	if(pType->m_pMembers)									// structure/union type
 	{
+		if(**pLine!='{')
+			g_Log.Error("Init data for structure/union must be enclosed in { } marks",ERR_WARNING);
+		else
+			(*pLine)++;										// skip { mark
+
 		for(pLink=pType->m_pMembers;pLink;pLink=pLink->m_pNext)	// iterate all members
 		{
 			pLabel=pLink->m_pLabel;							// get ptr to member
-			count=InitData(pLabel->m_pType,pLabel->m_pType->m_Size,pLine);	// init one member, return size
-			if(pLabel->m_Size==0) pLabel->m_Size=count;		// if that one had variable size, fix it
+			if(pLabel->m_Dim[0])							// if it's an array
+				i=InitArray(pLine,pLabel,0);				// TODO: array of ptrs or objects
+			else
+				i=InitData(pLabel->m_pType,pLabel->m_pType->m_Size,pLine);	// init one member, return size
+			if(pLabel->m_Size==0) pLabel->m_Size=i;			// if that one had variable size, fix it
+			count+=i;										// total size so far
+			if(**pLine!=',') break;							// must be a comma between members
+			(*pLine)++;										// skip it
 		}
-	}
 
-	SkipSeps(pLine," \t\n");								// skip whitespaces
-	for(i=pType->m_Size,count=0;(i>0);)						// fill type size with data
+		if(**pLine!='}')
+			g_Log.Error("Structure/union initialization: missing } sign",ERR_WARNING);
+		else
+			(*pLine)++;										// skip } mark
+
+		if(m_pTypedef)	return count;						// typedef structure
+		
+		if(grain==1)										// pad with zeros if needed					
+		{
+			for(i=pType->m_Size-count;i>0;i--)				// bytewise
+			{
+				if(onstack)									// stacked
+				{
+					if(g_Symbols.Pass<2)	g_Symbols.pCurProc->m_Size++;	// reserve space
+				}
+				else if(inclass)							// inside class data declaration
+					g_Symbols.pCurClass->m_Size++;			// reserve space	
+				else
+					g_Output.EncodeByte(0,indata);
+			}
+		}
+		else
+		{
+			for(i=pType->m_Size-count;i>0;i-=2)				// wordwise
+			{
+				if(onstack)									// stacked
+				{
+					if(g_Symbols.Pass<2)	g_Symbols.pCurProc->m_Size+=2;		// reserve space
+				}
+				else if(inclass)							// inside class data declaration
+					g_Symbols.pCurClass->m_Size+=2;			// reserve space	
+				else
+					g_Output.EncodeWord(0,indata);
+			}
+		}
+		return pType->m_Size;								// and done	
+	} // structure/union
+
+	for(i=pType->m_Size-count;;)							// fill type size with data
 	{
 		switch(**pLine)
 		{
 		case '}':											// end of array initialization
 			if(inarray) return count;
-			(**pLine)++;									// skip the }
+			(*pLine)++;										// skip the }
 			g_Log.Error("Data initialization: Unexpected } sign",ERR_WARNING); // should not happen outside arrays
 			break;			
 		case '"':											// quoted string
@@ -2778,9 +3037,19 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 			FindSeps(pLine,quote);							// find matching delimiter
 			n=*pLine-old;									// calculate # of chars
 			(*pLine)++;										// skip delimiter
-			if(n>i)	
-				;											// warning: Excess characters in initialization string, ignored
-			n=max(n,i);
+			if(i>0)											// size defined ?
+			{
+				if(n>i)										// yes: check if ok
+					g_Log.Error("Initialisation string is too long,truncated",ERR_WARNING);
+				n=max(n,i);
+			}
+			else i=n;										// no: this will be the size
+			if(m_pTypedef)									// typedef structure
+			{
+				count+=n;
+				SkipSeps(pLine," \t\n");					// skip whitespaces
+				break;										// don't issue data or reserve space
+			}
 			if(quote[0]!='`')
 			{
 				for(j=0;j<n;j++,i--,old++,count++)			// for all characters in string
@@ -2809,21 +3078,21 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 						g_Output.EncodeByte((*old)+0x60,indata);	// add basic bias
 				}
 			}
-			SkipSeps(pLine," \t\n");							// skip whitespaces
 			if(inarray) return count;						// force stop if we're in a text array
 			break;
 		case ',':											// numeric separator (comma)
-			SkipSeps(pLine,", \t");							// skip whitespaces, default: will catch numeric value
+			(*pLine)++;										// skip it
 			break;
 		case '\t':											// space before comment
 		case ' ':
-			SkipSeps(pLine,", \t");							// skip whitespaces, end the line
+			FindSeps(pLine,"\n");							// skip to end of line
 		case '\n':											// no more initialization
 			if(inarray)
 				g_Log.Error("Array initialization: missing } sign",ERR_WARNING); 
-			(*pLine)++;										// skip linebreak
+			//(*pLine)++;										// skip linebreak
 		case 0:												// end of line: pad rest of variable with zeros
 			count+=i;
+			if(m_pTypedef)	return count;					// typedef structure
 			if(grain==1)					
 			{
 				for(;i>0;i--)								// bytewise
@@ -2856,7 +3125,10 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 		default:											// all other characters
 			if(grain==1)
 			{
+				i--;										// decount it
+				count++;
 				val=EvalExpression(pLine,2,2);				// grab byte
+				if(m_pTypedef) break;						// typedef structure: don't issue data
 				if(val.Flags&VF_REF)	
 					g_Symbols.FixRef();						// in case it's a REF
 				if(onstack)									// stacked
@@ -2867,12 +3139,13 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 					g_Symbols.pCurClass->m_Size++;			// reserve space	
 				else
 					g_Output.EncodeByte(val.Value&0xFF,indata,val.Flags&VF_SEGMASK);	// encode byte
-				i--;										// decount it
-				count++;
 			}
 			else
 			{
+				i-=2;										// decount 2 bytes
+				count+=2;
 				val=EvalExpression(pLine,4,4);				// grab word
+				if(m_pTypedef) break;						// typedef structure: don't issue data
 				if(val.Flags&VF_REF)	
 					g_Symbols.FixRef();						// in case it's a REF
 				if(onstack)									// stacked
@@ -2883,8 +3156,6 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 					g_Symbols.pCurClass->m_Size+=2;			// reserve space	
 				else
 					g_Output.EncodeWord(val.Value&0xFFFF,indata,val.Flags&VF_SEGMASK);	// encode word
-				i-=2;										// decount 2 bytes
-				count+=2;
 			}
 			if(g_Symbols.Pass>1)
 			{
@@ -2892,8 +3163,9 @@ int CEngine::InitData(CType* pType, int grain, STR* pLine, int inarray, int ispt
 					g_Log.Error("Data initialization: value out of range",ERR_WARNING);
 			}
 			break;
-		}
-	}														// next i
+		}	// switch
+		if(i>=0) break;
+	}	// next i
 	return count;											// how many bytes we encoded
 }
 
@@ -2928,7 +3200,6 @@ int CEngine::DeclareArray(CLabel* pLabel, STR* pLine)
 			{
 				pLabel->m_Dim[dim]=-1;						// flag for "not declared"
 				(*pLine)++;									// skip ]
-				SkipSeps(pLine," \t\n");					// and whitespace
 				if(**pLine=='[')							// make sure no more [
 					g_Log.Error("Array declaration: only last dimension can be empty",ERR_ENDLINE);
 				tot=0;										// no size
@@ -2943,7 +3214,6 @@ int CEngine::DeclareArray(CLabel* pLabel, STR* pLine)
 			else
 			{
 				(*pLine)++;									// skip ]
-				SkipSeps(pLine," \t\n");					// and whitespace
 			}
 
 		}
@@ -3043,6 +3313,8 @@ int CEngine::InitArray(STR* pLine, CLabel* pLabel, int ofwhat)
 			while(**pLine&&((**pLine)!='}'))				// use up initialization upto }
 			{
 				count+=InitData(pLabel->m_pType,grain,pLine,1);		// calculate array size (inarray=1)
+				if(**pLine!=',') break;						// no more
+				(*pLine)++;									// skip comma
 			}
 		}
 		else if(ofwhat==1)									// array of pointers
@@ -3051,6 +3323,8 @@ int CEngine::InitArray(STR* pLine, CLabel* pLabel, int ofwhat)
 			while(**pLine&&((**pLine)!='}'))				// use up initialization upto }
 			{
 				count+=InitData(pLabel->m_pType,grain,pLine,1,1);		// calculate array size (inarray=1 ofptrs=1)
+				if(**pLine!=',') break;						// no more
+				(*pLine)++;									// skip comma
 			}
 		}
 		else												// array of objects
@@ -3111,7 +3385,6 @@ int CEngine::InitArray(STR* pLine, CLabel* pLabel, int ofwhat)
 		}
 		else
 			(*pLine)++;										// skip the }
-		SkipSeps(pLine," \t\n");							// skip whitespaces
 	}
 
 	if(pLabel->m_Size==0)									// variable size array: calculate total array size in bytes
@@ -3137,13 +3410,13 @@ int CEngine::InitArray(STR* pLine, CLabel* pLabel, int ofwhat)
 		}
 	}
 
-	if(ofwhat<=1)											// not for objects, as init size depends on CTOR
+	if(ofwhat<2)											// not for objects, as init size depends on CTOR
 	{
 		if(count>pLabel->m_Size)							// check if initialization too big 
 		{
 			g_Log.Error("Array initialisation too big for array size",ERR_WARNING);
 		}
-		else if(count<pLabel->m_Size)						// too small: pad with zeros
+		else if((count<pLabel->m_Size)&&(m_pTypedef==NULL))	// too small: pad with zeros
 		{
 			if((g_Symbols.pCurSeg->m_pDataseg)&&((m_CmdFlags&CF_VAR1)||((m_CmdFlags&CF_VAR)&&((m_CmdFlags&CF_CTE1)==0))))			// are we in VAR ?
 			{
@@ -3173,14 +3446,15 @@ int CEngine::InitArray(STR* pLine, CLabel* pLabel, int ofwhat)
 					if(indata&&g_Symbols.pCurProc&&(g_Symbols.pCurProc->m_Flags&LF_STACKVAR))
 						g_Symbols.pCurProc->m_Size+=2;		// stacked
 					else if(indata&&g_Symbols.pCurClass)	// inside class data declaration
+
 						g_Symbols.pCurClass->m_Size+=2;		// reserve space	
 					else
 						g_Output.EncodeWord(0,indata);
 				}
 			}
 		}
+		count=pLabel->m_Size;								// revert to legal size
 	}
-
 	return count;
 }
 
@@ -4946,29 +5220,6 @@ CLabel* CEngine::DataLabel(STR Name, CType* pType, CClass* pClass)
 }
 
 //--------------------------------------------------------
-// Enter next pass
-//--------------------------------------------------------
-void CEngine::Reset()
-{
-	m_PassParams.m_Invocations=0;							// reset invocation counters for special macros (not in tree)
-	m_GetRetval.m_Invocations=0;						
-	m_PutRetval.m_Invocations=0;						
-	m_ImmedData.m_Invocations=0;
-	m_NewDel.m_Invocations=0;
-	m_CmdFlags=0;
-	m_pTypedef=NULL;				
-	m_pMacrobody=NULL;
-	m_pLabel=NULL;
-	m_pCalltype=NULL;
-	m_TypeType=0;
-	m_CurrFlags=0;	
-	m_MacroNumber=0;
-	m_Depth=0;
-	m_InCalldef=0;
-	m_InMacro=0;
-}
-
-//--------------------------------------------------------
 // Handle object declaration
 //--------------------------------------------------------
 int CEngine::DeclareObject(STR label, CClass* pClass,STR* pLine)
@@ -4977,14 +5228,14 @@ int CEngine::DeclareObject(STR label, CClass* pClass,STR* pLine)
 	STR s1;
 	int size;
 
-	if((m_pTypedef)&&(m_TypeType>2))						// various language checks
+	if(m_pTypedef)											// various language checks
 	{
-		g_Log.Error("No data allowed within TYPEDEF",ERR_ENDLINE,1);
+		g_Log.Error("No object allowed within TYPEDEF",ERR_ENDLINE,1);
 		return 1;
 	}
 	if((g_Symbols.pCurProc)&&(g_Symbols.pCurProc->m_Flags&LF_ABSTRACT))
 	{
-		g_Log.Error("No data allowed within an ABSTRACT proc",ERR_ENDLINE,1);
+		g_Log.Error("No object allowed within an ABSTRACT proc",ERR_ENDLINE,1);
 		return 1;
 	}
 	if((g_Symbols.pCurClass)&&(g_Symbols.pCurClass->m_Flags&LF_INTERFACE)&&(m_CmdFlags&(CF_VAR|CF_VAR1)))
@@ -6455,16 +6706,14 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 
 // PROBLEM: how to init objects placed on stack (i.e. declared as variables in a stacked proc) ? Make it illegal ?
 
-// TODO: debug STRUCT
-// TODO: check TYPEDEF STRUCT
-// TODO: structure declaration, complex types (recurrence?)
-// TODO: init data: check if type matches
+// TODO: check data type in InitData()
+// TODO: find symbols for unsigned comparision L, LE, H, HE maybe >#  >=#  ># >=#  or _>  _>=  _<  _<=
 // TODO: data labels. Check value at pass 2 won't work for stacked variables.
 
-// TODO: CALL ajust scope parameter to look for member proc
 // TODO: MOVE accept arrays, structures, whole objects, absolute addreses
 
 // TODO: macro commands REPEAT WHILE FOR
+// TODO: PRAGMA SYMTAB
 
 // TODO: rearrange label flags so user can have private flags in call type (or add user-defined flag word?)
 // TODO: Calltype flags: NEAR/FAR, GLOBAL/MEMBER/STATIC, VIRTUAL/FINAL, ADDRESS/REG/REGINC/INDEXED/OFFSET/INDIRECT/OBJECT/PTR, # of arguments?

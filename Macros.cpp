@@ -170,6 +170,12 @@ void CMacro::Reset(int what)
 			m_Order[i]=i;								// ordered numerically
 		}
 	}
+
+	if(what&0x04)										// rewind to first line
+	{
+		m_Line=m_Body;									// start expansion from beginning
+		m_LineNb=0;										// init line counter (for error messages)
+	}
 }
 
 

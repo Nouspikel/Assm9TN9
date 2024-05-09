@@ -163,6 +163,7 @@ main(int argc, char *argv[])
 	return 0;
 
 	g_Symbols.Init();
+  	g_Engine.Init();		
 	g_Output.Open("Test.o");				// TODO: grab file names from command line
 	g_Log.Open("Test.txt");					// TODO: use default filename "Log.txt" if none provided
 

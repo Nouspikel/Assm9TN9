@@ -57,12 +57,9 @@ public:
 };
 
 
-
 class CType
 {
 public:
-	int Validate(int val);	// check if value is valid for this type
-	int Compat(CType* pType);	// check if type is compatible with another
 	STR m_Name;				// type name
 	int m_Size;				// size in bytes (0 = variable)
 	int m_Align;			// aligments (1,2,4...)
@@ -81,6 +78,8 @@ public:
 	CType(STR name, int size, int align, int demand=0, int forbid=0, int allow=0);
 	~CType();				// destructor
 	CType* Create(CType* pSource);	// copy from another type
+	int Validate(int val);	// check if value is valid for this type
+	int Compat(CType* pType);	// check if type is compatible with another
 };
 
 class CLabel

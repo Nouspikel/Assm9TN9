@@ -123,7 +123,8 @@ int CScript::Assm(STR* pLine)
     }
 
 	g_Symbols.Init();										// reset existing tables
-    if(logfile)												// use dedicated log file
+  	g_Engine.Init();		
+	if(logfile)												// use dedicated log file
     {
       	g_Log.Open(logfile);								// this also closes previous file  
     }

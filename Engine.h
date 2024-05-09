@@ -10,7 +10,8 @@ public:
 	int GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabel, int stacksize, int* pFlags=NULL, int* pImmed=NULL);	// generate macro code to access variables
 	int ParseParams(STR* pLine, CProc* pProc);
 	CEngine();												// constructor
-	~CEngine();
+	~CEngine();												// destructor
+	void Init();											// finishes initialisation
 	void Reset();											// reset macro invocation counters (for next pass)
 	int Parse(CMacro *pMacro, STR filename);				// main parsing routine
 	int Command(STR label, STR cmd, PTR value, STR* pLine);	// command dispatcher
@@ -91,6 +92,9 @@ protected:
 	int m_MacroNumber;										// unique identifier for each macro expansion (for labels)
 	int m_AnonymousNb;										// unique identifier for each occurence of the $$ anonymous label
 	int m_InMacro;											// flag: inside macro body
+	int m_InLoop;											// type of loop (1:repeat, 2:while, 3:for)
+	int m_NestedLoops;										// loop nesting level
+	int	m_NbLoops;											// loop number
 	CMacro m_PassParams;									// special macro for parameter passing
 	CMacro m_GetRetval;										// special macro to get return value (in caller)
 	CMacro m_PutRetval;										// special macro to set return value (in epilog)
