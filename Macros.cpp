@@ -458,8 +458,24 @@ void CMacro::SetParam(char name, STR content)
 	if((i<0)||(i>35)) return;							// ignore illegal names
 
 	if(m_Param[i]) free(m_Param[i]);					// delete if previously assigned
-	m_Param[i]=_strdup(content);						// assign new value
+	if(content) m_Param[i]=_strdup(content);			// assign new value
+	else m_Param[i]=NULL;
 }
+
+//--------------------------------------------------------
+// Get pointer to macro parameter 
+//--------------------------------------------------------
+STR CMacro::GetParam(char name)
+{
+	int i;
+
+	i=name-'0';											// get param index from name
+	if(i>9) i-=7;										// if A-Z
+	if((i<0)||(i>35)) return NULL;						// ignore illegal names
+
+	return m_Param[i];									// return ptr
+}
+
 
 //--------------------------------------------------------
 // Macro expansion: fetch one line at a time

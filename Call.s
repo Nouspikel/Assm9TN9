@@ -1,0 +1,296 @@
+* Test stacked procs
+
+LF_STACKRT EQU 4
+LF_STACKVAR EQU 8
+LF_VIRTUAL EQU 256
+LF_MEMBER EQU >1000
+LF_BL EQU 1
+LF_BLWP EQU 2
+CT_SYMBOLIC EQU 0
+CT_INDIRECT EQU 1
+CT_OBJECT EQU 2
+CT_PTR EQU 3
+CT_REGISTER EQU 4
+CT_REGPTR EQU 5
+
+SAVR9 EQU 0
+
+* Define the stack calling type
+
+CT_STACK CALLDEF LF_STACKRT|LF_STACKVAR
+		PROLOG
+		MOV	11,*10+
+		AI	10,%S
+		ENDM
+
+		EPILOG
+		PUTRETVAL	%1
+		IF (_P_FLAGS&LF_MEMBER)
+			MOV	@SAVR9(9),9
+		ENDIF
+		AI	10,-%S-2
+		MOV	*10,11
+		B	*11
+		ENDM
+
+		CALLER
+		IF(_C_TYPE == CT_SYMBOLIC)
+			PASSPARAMS
+			BL	@%N
+			GETRETVAL
+
+		ELIF(_C_TYPE == CT_INDIRECT)
+			PASSPARAMS
+			MOV	@%P,11
+			BL	*11
+			GETRETVAL
+
+		ELIF(_C_TYPE == CT_REGISTER)
+			PASSPARAMS
+			MOV	%R,11
+			BL	*11
+			GETRETVAL
+
+		ELIF(_C_TYPE == CT_OBJECT)
+			LI	11,%O
+			MOV	9,@SAVR9(11)
+			PASSPARAMS
+			MOV	11,9
+			IF(_P_FLAGS&LF_VIRTUAL)
+				BL	@%N:%C(9)
+			ELSE
+				BL	@%N:%C
+			ENDIF
+			GETRETVAL
+	
+		 ELIF(_C_TYPE == CT_PTR)
+			MOV	@%P,11
+			MOV	9,@SAVR9(11)
+			PASSPARAMS
+			MOV	11,9
+			IF(_P_FLAGS&LF_VIRTUAL)
+				BL	@%N:%C(9)
+			ELSE
+				BL	@%N:%C
+			ENDIF
+			GETRETVAL
+
+		 ELIF(_C_TYPE == CT_REGPTR)
+			MOV %R,11
+			MOV	9,@SAVR9(%R)
+			PASSPARAMS
+			MOV	11,9
+			IF(_P_FLAGS&LF_VIRTUAL)
+				BL	@%N:%C(9)
+			ELSE
+				BL	@%N:%C
+			ENDIF
+			GETRETVAL
+
+		 ENDIF
+		ENDM
+		ENDT
+
+* Define the BLWP calling type
+
+CT_BLWP CALLDEF LF_BLWP
+		PROLOG
+		MOV	@22(13),9
+		MOV	@TEMP1,@22(13)
+		ENDM
+
+		EPILOG
+		PUTRETVAL	%1
+		RTWP
+		ENDM
+
+		CALLER
+		IF(_C_TYPE == CT_SYMBOLIC)
+			MOV 11,@TEMP1
+			PASSPARAMS
+			BLWP @%N
+			GETRETVAL
+
+		ELIF(_C_TYPE == CT_INDIRECT)
+			MOV 11,@TEMP1
+			PASSPARAMS
+			MOV	@%P,11
+			BLWP *11
+			GETRETVAL
+
+		ELIF(_C_TYPE == CT_REGISTER)
+			MOV 11,@TEMP1
+			PASSPARAMS
+			MOV	%R,11
+			BLWP *11
+			GETRETVAL
+
+		ELIF(_C_TYPE == CT_OBJECT)
+			MOV 11,@TEMP1
+			PASSPARAMS
+			BLWP @%N:%C(11)
+			GETRETVAL
+	
+		 ELIF(_C_TYPE == CT_PTR)
+			MOV 11,@TEMP1
+			MOV	@%P,11
+			PASSPARAMS
+			BLWP @%N:%C(11)
+			GETRETVAL
+
+		 ELIF(_C_TYPE == CT_REGPTR)
+			MOV 11,@TEMP1
+			MOV %R,11
+			PASSPARAMS
+			MOV	11,9
+			BLWP @%N:%C(11)
+			GETRETVAL
+
+		 ENDIF
+		ENDM
+		ENDT
+
+* Define the BL calling type
+
+CT_BL CALLDEF LF_BL
+
+		EPILOG
+		PUTRETVAL	%1
+		IF(_P_FLAGS&LF_MEMBER)
+			MOV @SAVR9(9),9
+		ENDIF
+		AI	10,-%S-2
+		MOV	*10,11
+		B	*11
+		ENDM
+
+		CALLER
+		IF(_C_TYPE == CT_SYMBOLIC)
+			PASSPARAMS
+			BL	@%N
+			GETRETVAL
+
+		ELIF(_C_TYPE == CT_INDIRECT)
+			PASSPARAMS
+			MOV	@%P,11
+			BL	*11
+			GETRETVAL
+
+		ELIF(_C_TYPE == CT_REGISTER)
+			PASSPARAMS
+			MOV	%R,11
+			BL	*11
+			GETRETVAL
+
+		ELIF(_C_TYPE == CT_OBJECT)
+			LI	11,%O
+			MOV	9,@SAVR9(11)
+			PASSPARAMS
+			MOV	11,9
+			IF(_P_FLAGS&LF_VIRTUAL)
+				BL	@%N(9)
+			ELSE
+				BL	@%N
+			ENDIF
+			GETRETVAL
+	
+		 ELIF(_C_TYPE == CT_PTR)
+			MOV	@%P,11
+			MOV	9,@SAVR9(11)
+			PASSPARAMS
+			MOV	11,9
+			IF(_P_FLAGS&LF_VIRTUAL)
+				BL	@%N(9)
+			ELSE
+				BL	@%N
+			ENDIF
+			GETRETVAL
+
+		 ELIF(_C_TYPE == CT_REGPTR)
+			MOV %R,11
+			MOV	9,@SAVR9(%R)
+			PASSPARAMS
+			MOV	11,9
+			IF(_P_FLAGS&LF_VIRTUAL)
+				BL	@%N(9)
+			ELSE
+				BL	@%N
+			ENDIF
+			GETRETVAL
+
+		 ENDIF
+		ENDM
+		ENDT
+
+* Test it  ---------------------------------------------------------------------------
+
+		CSEG	"TEST","$DATA"
+TEMP1	DATA	0
+
+* Create a class to test member procs
+
+CL1		CLASS
+
+PROC2	PROC	CT_STACK
+		SETO	1
+		RETURN				; test comment
+		ENDP
+
+PROC4	PROCW	>83E0,CT_BLWP
+VAR11	VAR DATA	0
+		RETVAL	VAR11
+		SETO	2
+		RETURN	>1234
+		ENDP
+
+		ENDC
+
+* Create a global proc with stack type
+
+PROC1	PROC	CT_STACK
+		VAR:
+VAR1	DATA	>1111		dummy proc variables (on stack, in reverse order)
+VAR2	DATA	>2222
+		PARAM	VAR1		declare parameters
+		RETVAL	VAR2
+
+		CLR	0				dummy code
+		CLR @VAR1(10)		try to access a stacked variable 
+		RETURN	>1234
+
+		ENDP
+
+* Create global BLWP proc
+
+PROC3	PROCW	>8300,CT_BLWP
+		CLR		R2
+		RETURN
+		ENDP
+
+* Global data
+
+		VAR:
+DUM		DATA	>3344			dummy data
+PTR1	PROC*	PROC3		pointer to the above proc
+OBJ1	CL1	
+PTR2	CL1*	OBJ1				
+
+* TODO: test calling member proc
+
+		CALL	@OBJ1.PROC4,@DUM
+		CALL	*PTR2->PROC2
+
+* Test calling standalone proc
+
+		CALL	@PROC1(@DUM)
+	
+		CALL	*PTR1
+
+		LI		1,PROC1
+		CALL(CT_STACK) *R1
+
+
+
+		CEND
+		END
+

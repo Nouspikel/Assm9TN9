@@ -36,14 +36,14 @@ typedef int (CEngine::*PFCT)(STR,STR,STR*);
 CEngine::CEngine()
 {
 	STR Commands[]={"ALIAS","ALIGN","ALLOW","AORG","CALLDEF","CALLER","CEND","CLASS","CLONE","CONST","COPY","CSEG","CTE","DEF","DELETE","DEMAND","DEND","DSEG",
-		"ELIF","ELSE","ELSEIF","END","ENDC","ENDIF","ENDM","ENDN","ENDP","ENDT","ENUM","EPILOG","EQU","EVEN","FINAL","FLAGS","FORBID","FORWARD","FRIEND","GLOBAL","IF","IMPLEMENTS",
-		"INCLUDE","INTERFACE","LOCAL","LOOP","MACRO","MOVE","MUTABLE","NAMESPACE","NEW","OPTIONS","PARAMS","PEND","PRAGMA","PRIVATE","PROC","PROCW","PROLOG","PROTECTED","PSEG","PUBLIC","PUTRETVAL",
+		"ELIF","ELSE","ELSEIF","END","ENDC","ENDIF","ENDM","ENDN","ENDP","ENDT","ENUM","EPILOG","EQU","EVEN","FINAL","FLAGS","FOR","FORBID","FORWARD","FRIEND","GLOBAL","IF","IMPLEMENTS",
+		"INCLUDE","INTERFACE","LOCAL","LOOP","MACRO","MOVE","MUTABLE","NAMESPACE","NEW","NEXT","OPTIONS","PARAMS","PEND","PRAGMA","PRIVATE","PROC","PROCW","PROLOG","PROTECTED","PSEG","PUBLIC","PUTRETVAL",
 		"REF","REPEAT","REQU","RETVAL","RORG","SIZE","SREF","STATIC","STRUCT","TYPEDEF","UNION","UNTIL","USES","USING","VALID","VAR","WHILE"};
 
 	PFCT Values[]={Alias,Align,Allow,Aorg,CallDef,Macro,SegEnd,Class,Clone,VarCte,Include,Segment,VarCte,Def,DeleteObject,Demand,SegEnd,Segment,
-		EndBlock,EndBlock,EndBlock,EndBlock,EndClass,EndBlock,EndBlock,EndNamespace,EndProc,EndType,Enum,Macro,Equate,Even,VarCte,Enum,Forbid,Forward,Friend,VarCte,Ifs,Implements,
-		Include,Class,VarCte,Ifs,Macro,Move,VarCte,Namespace,NewObject,0,Params,SegEnd,Pragma,VarCte,Proc,Proc,Macro,VarCte,Segment,VarCte,PutRetval,
-		Ref,Macro,Equate,Retval,Rorg,Size,Ref,VarCte,Struct,Typdef,Struct,Ifs,Uses,Using,Valid,VarCte,Macro}; 
+		EndBlock,EndBlock,EndBlock,EndBlock,EndClass,EndBlock,EndBlock,EndNamespace,EndProc,EndType,Enum,Macro,Equate,Even,VarCte,Enum,Ifs,Forbid,Forward,Friend,VarCte,Ifs,Implements,
+		Include,Class,VarCte,EndBlock,Macro,Move,VarCte,Namespace,NewObject,EndBlock,0,Params,SegEnd,Pragma,VarCte,Proc,Proc,Macro,VarCte,Segment,VarCte,PutRetval,
+		Ref,Macro,Equate,Retval,Rorg,Size,Ref,VarCte,Struct,Typdef,Struct,Ifs,Uses,Using,Valid,VarCte,Ifs}; 
 
 	m_pTypedef=NULL;												// init member variables
 	m_pMacrobody=NULL;
@@ -59,7 +59,7 @@ CEngine::CEngine()
 	m_CmdFlags=0;
 	m_InLoop=0;	
 
-	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,77);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
+	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,79);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
 
 	STR Macnames[]={"GETRETVAL","IMMEDATA","PASSPARAMS","PUTRETVAL"};
 	CMacro* Macptrs[]={&m_GetRetval,&m_ImmedData,&m_PassParams,&m_PutRetval};
@@ -298,6 +298,7 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 						m_InMacro=m_InLoop=0;				// end of macro body, clear flag
 						m_pMacrobody=NULL;					// clear ptr
 						pMac->Invoke(NULL,NULL);			// invoke it right away
+						pMac->SetParam('Z',"1");			// set flag for WHILE
 						if(ret=Parse(pMac,NULL))			// recursive call to process the macro body
 						{									// an error occured
 							if(filename)
@@ -310,6 +311,38 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 					}
 				}
 				else if(strcmp(opcode,"WHILE")==0)			// nested loop
+				{
+					m_NestedLoops++;						// increase nesting level
+				}
+			}
+			else if(m_InLoop==3)							// FOR-NEXT loop
+			{
+				m_pMacrobody->AppendLine(old);				// add line to macro body
+				if(strcmp(opcode,"NEXT")==0)
+				{
+					if(m_NestedLoops)						// we're in a nested loop
+					{
+						m_NestedLoops--;					// decrease nesting level
+					}
+					else
+					{
+						pMac=m_pMacrobody;					// remember for later
+						m_InMacro=m_InLoop=0;				// end of macro body, clear flag
+						m_pMacrobody=NULL;					// clear ptr
+						pMac->Invoke(NULL,NULL);			// invoke it right away
+						pMac->SetParam('Z',"1");			// set flag for FOR
+						if(ret=Parse(pMac,NULL))			// recursive call to process the macro body
+						{									// an error occured
+							if(filename)
+							{
+								g_Symbols.pSource=pOldSource;	// restore parent file ptr (if any)
+								g_Symbols.CurLine=NULL;		// no more current line
+							}
+							return ret;						// return the error code
+						}
+					}
+				}
+				else if(strcmp(opcode,"FOR")==0)			// nested loop
 				{
 					m_NestedLoops++;						// increase nesting level
 				}
@@ -615,7 +648,8 @@ int CEngine::Macro(STR label, STR cmd, STR* pLine)
 {
 	char Buf[20];
 	char* pBuf=Buf;
-
+	STR s;
+	STR s2;
 	CAVLnode* pNode;
 	STR caller="CALL";
 	STR epilog="RETURN";
@@ -707,7 +741,7 @@ int CEngine::Macro(STR label, STR cmd, STR* pLine)
 		}
 		m_pMacrobody->Declare(epilog,*pLine);				// give name, process argument declaration
 	}
-	else if((strcmp(cmd,"REPEAT")==0)||(strcmp(cmd,"WHILE")==0))	// repeat loop
+	else if((strcmp(cmd,"REPEAT")==0)||(strcmp(cmd,"WHILE")==0)||(strcmp(cmd,"FOR")==0))	// create new loop
 	{
 		if((label!=NULL)&&(*label!=0))						// label provided
 			g_Log.Error("Label ignored with REPEAT/WHILE/FOR",ERR_BENIGN);
@@ -715,13 +749,15 @@ int CEngine::Macro(STR label, STR cmd, STR* pLine)
 			m_InLoop=1;										// remember loop type
 		else if(strcmp(cmd,"WHILE")==0)
 			m_InLoop=2;										
+		else if(strcmp(cmd,"FOR")==0)
+			m_InLoop=3;										
 		m_NestedLoops=0;
 		m_NbLoops++;										// unique loop number
 		sprintf(pBuf,"$LOOP$%d",m_NbLoops);					// coin macro name
 
 		if(g_Symbols.Pass<2)								// pass 1
 		{								
-			m_pMacrobody=new CMacro;						// create new macro   // TODO: coin new macro name for nested loops
+			m_pMacrobody=new CMacro;						// create new macro   
 			g_Symbols.Macros.insert(Buf,(PTR)m_pMacrobody);	// add it to macro tree
 			m_pMacrobody->Declare(Buf,NULL);				// no argument declaration
 		}
@@ -731,9 +767,52 @@ int CEngine::Macro(STR label, STR cmd, STR* pLine)
 			m_pMacrobody=(CMacro*)pNode->payload;
 			m_pMacrobody->Reset(0x07);						// empty it
 		}
-		if(strcmp(cmd,"WHILE")==0)
+		if(m_InLoop==2)										// WHILE loop
 		{
-			Ifs(NULL,cmd,pLine);							// process the condition
+			s=_strcata(" WHILE ",*pLine);
+			m_pMacrobody->AppendLine(s);
+			free(s);
+		}
+		else if(m_InLoop==3)								// FOR loop
+		{
+			s=GrabString(pLine,1);							// grab quoted string: initialization
+			s=_strcata(" ",s,2);							// add leading space
+			if(label)
+				s=_strcata(label,s,2);						// add leading label
+		
+			if(**pLine!=',')								// skip mandatory comma
+			{
+				g_Log.Error("Expected syntax: FOR quoted_string,quoted_string,quoted_string",ERR_ENDLINE);
+				return 0;
+			}
+			else (*pLine)++;
+
+			s2=GrabString(pLine,1);							// grab quoted string: condition
+			if((s2==NULL)||(s2==""))						// thre must be one
+			{
+				g_Log.Error("FOR condition is mandatory",ERR_WARNING);
+				if(s2) free(s2);
+				s2=_strdup(" 0");							// always false
+			}	
+			
+			m_pMacrobody->AppendLine(" IF %Z==1");
+			m_pMacrobody->AppendLine(s);					// initialization line
+			free(s);
+			
+			m_pMacrobody->AppendLine(" ELSE");
+			while(**pLine==',')
+			{
+				(*pLine)++;									// skip the comma
+				s=GrabString(pLine,1);						// grab quoted string: incrementation
+				s=_strcata(" ",s,2);						// add leading space
+				m_pMacrobody->AppendLine(s);	
+				free(s);
+			}
+			m_pMacrobody->AppendLine(" ENDIF");
+			
+			s=_strcata(" FOR ",s2,2);						// isolated condition
+			m_pMacrobody->AppendLine(s);
+			free(s);
 		}
 	}
 	return 0;
@@ -1298,8 +1377,15 @@ int CEngine::EndBlock(STR label, STR cmd, STR* pLine)
 	if(strcmp(cmd,"ELSE")==0) return 4;
 	if(strcmp(cmd,"ELSEIF")==0) return 4;						// same as ELSE when IF is true
 	if(strcmp(cmd,"ELIF")==0) return 4;							// synonym
-	return 0;													// should never happen
 
+	if((strcmp(cmd,"LOOP")==0)||(strcmp(cmd,"NEXT")==0))
+	{
+		g_Symbols.pCurMacro->Invoke(NULL,NULL);					// invoke new iteration
+		g_Symbols.pCurMacro->SetParam('Z',"2");
+		return(Parse(g_Symbols.pCurMacro,NULL));				// recursive call
+	}
+
+	return 0;													
 }
 
 //--------------------------------------------------------
@@ -2393,22 +2479,26 @@ int CEngine::Ifs(STR label, STR cmd, STR* pLine)
 			return(Parse(g_Symbols.pCurMacro,NULL));		// recursive call to process the macro body
 		}
 	}
-	else if(strcmp(cmd,"WHILE")==0)							// WHILE-LOOP loop
+	else if((strcmp(cmd,"WHILE")==0)||(strcmp(cmd,"FOR")==0))	// WHILE-LOOP loop
 	{
-		if(EvalCondition(pLine,1))							// evaluate logical condition
-		{													// true: exit macro
-			g_Symbols.pCurMacro->Invoke(NULL,NULL);			// invoke it right away
-			return(Parse(g_Symbols.pCurMacro,NULL));		// recursive call to process the macro body
-		}
-		else												// false: repeat macro
+		if((g_Symbols.pCurMacro)&&(g_Symbols.pCurMacro->GetParam('Z')))	// we're inside the loop
 		{
-			m_InLoop=0;
-			m_InMacro=0;									// end of macro body, clear flag
-			m_pMacrobody=NULL;								// clear ptr
-			return 0;
+			if(EvalCondition(pLine,1))						// evaluate logical condition
+			{												// true: repeat macro
+				g_Symbols.pCurMacro->SetParam('Z',NULL);	// delete param for next time
+				return 0;									// stay inside macro
+			}
+			else											// false: exit macro
+			{
+				g_Symbols.pCurMacro->Reset(0x07);			// empty macro, so we exit it
+				return 0;
+			}
 		}
+		else												// first time we see WHILE
+			return Macro(label,cmd,pLine);					// enter new macro def
+			
 	}
-	else if(EvalCondition(pLine,1))								// evaluate logical condition
+	else if(EvalCondition(pLine,1))							// evaluate logical condition
 		return 2;											// report true
 	else 
 		return 5;											// report false
@@ -6712,7 +6802,6 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 
 // TODO: MOVE accept arrays, structures, whole objects, absolute addreses
 
-// TODO: macro commands REPEAT WHILE FOR
 // TODO: PRAGMA SYMTAB
 
 // TODO: rearrange label flags so user can have private flags in call type (or add user-defined flag word?)

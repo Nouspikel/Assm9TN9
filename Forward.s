@@ -1,0 +1,145 @@
+* Test FORWARD declaration
+* ========================
+
+* Required constants
+
+LF_STACKRT EQU 4
+LF_STACKVAR EQU 8
+LF_VIRTUAL EQU 256
+LF_MEMBER EQU >1000
+LF_BL EQU 1
+LF_BLWP EQU 2
+CT_SYMBOLIC EQU 0
+CT_INDIRECT EQU 1
+CT_OBJECT EQU 2
+CT_PTR EQU 3
+CT_REGISTER EQU 4
+CT_REGPTR EQU 5
+
+SAVR9 EQU 0
+
+* Define the BL calling type
+
+CT_BL CALLDEF LF_BL
+
+		EPILOG
+		PUTRETVAL	%1
+		IF(_P_FLAGS&LF_MEMBER)
+			MOV @SAVR9(9),9
+		ENDIF
+		AI	10,-%S-2
+		MOV	*10,11
+		B	*11
+		ENDM
+
+		CALLER
+		IF(_C_TYPE == CT_SYMBOLIC)
+			PASSPARAMS
+			BL	@%N
+			GETRETVAL
+
+		ELIF(_C_TYPE == CT_INDIRECT)
+			PASSPARAMS
+			MOV	@%P,11
+			BL	*11
+			GETRETVAL
+
+		ELIF(_C_TYPE == CT_REGISTER)
+			PASSPARAMS
+			MOV	%R,11
+			BL	*11
+			GETRETVAL
+
+		ELIF(_C_TYPE == CT_OBJECT)
+			LI	11,%O
+			MOV	9,@SAVR9(11)
+			PASSPARAMS
+			MOV	11,9
+			IF(_P_FLAGS&LF_VIRTUAL)
+				BL	@%N(9)
+			ELSE
+				BL	@%N
+			ENDIF
+			GETRETVAL
+	
+		 ELIF(_C_TYPE == CT_PTR)
+			MOV	@%P,11
+			MOV	9,@SAVR9(11)
+			PASSPARAMS
+			MOV	11,9
+			IF(_P_FLAGS&LF_VIRTUAL)
+				BL	@%N(9)
+			ELSE
+				BL	@%N
+			ENDIF
+			GETRETVAL
+
+		 ELIF(_C_TYPE == CT_REGPTR)
+			MOV %R,11
+			MOV	9,@SAVR9(%R)
+			PASSPARAMS
+			MOV	11,9
+			IF(_P_FLAGS&LF_VIRTUAL)
+				BL	@%N(9)
+			ELSE
+				BL	@%N
+			ENDIF
+			GETRETVAL
+
+		 ENDIF
+		ENDM
+		ENDT
+
+	CSEG	"TEST"
+
+* Classes that refer to each other
+
+CL2	FORWARD	CLASS
+
+CL1	CLASS	
+PT1	CL2*	pointers are ok	
+OB1	CL2		this is not allowed
+
+PR2	FORWARD PROC,CT_BL
+PR1	PROC	CT_BL
+	CALL	@PR2
+	RETURN
+	ENDP
+
+PR2	PROC	CT_BL
+	RETURN
+	ENDP
+
+	ENDC
+
+CL2	CLASS
+PT2	CL1*
+OB2	CL1		this is allowed since CL1 is declared
+	ENDC
+
+* Procs that call each other
+
+P2	FORWARD	PROC,CT_BL
+
+P1	PROC	CT_BL
+	CALL	@P2
+	B	*11
+	ENDP
+
+P2	PROC	CT_BL
+	CALL	@P1
+	B	*11
+	ENDP
+
+* MOVE an undeclared variable
+
+	VAR:
+V1	DATA[2]	{>1111,>2222}
+V2	FORWARD DATA[3]
+	
+	MOVE	@V1,@V2
+
+V2	DATA[2]	{0,0}
+
+	CEND
+	END
