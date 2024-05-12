@@ -17,7 +17,6 @@ public:
 	int Command(STR label, STR cmd, PTR value, STR* pLine);	// command dispatcher
 	CLabel* DataLabel(STR Name, CType* pType, CClass* pClass=NULL);				// create data label
 	CLabel* CodeLabel(STR Name, CType* pType=NULL, CClass* pClass=NULL);		// create code label
-//	CLabel* MakeLabel(STR Name, CType* pType, STR scope);	// create label with a scope
 	int ParseCall(STR* pLine, STR macroname);				// parse a proc call
 	int DeclareData(STR label, STR opcode,PTR payload, STR* pLine);		// data declaration inline
 	int DeclareArray(CLabel* pLabel, STR* pLine);
@@ -30,7 +29,8 @@ public:
 
 	int m_InCalldef;										// flag: inside a calltype def
 	int m_Depth;											// nesting level for macros/source file
-	int m_Recursivity;										// maximum nesting level
+	int m_Recursivity;										// maximum nesting level for macros
+	int m_MaxLoops;											// maximum number of repeats for conditional loops
 	int m_CmdFlags;											// flags for data declaration (VAR, CTE, etc.)
 
 	int Alias(STR label, STR cmd, STR* pLine);				// various commands

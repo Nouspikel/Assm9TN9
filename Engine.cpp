@@ -29,7 +29,6 @@ extern CLogfile g_Log;
 extern CEngine g_Engine;
 
 typedef int (CEngine::*PFCT)(STR,STR,STR*);	
-
 //--------------------------------------------------------
 // Constructor
 //--------------------------------------------------------
@@ -52,12 +51,13 @@ CEngine::CEngine()
 	m_TypeType=0;
 	m_CurrFlags=0;	
 	m_MacroNumber=0;
-	m_Recursivity=10;
 	m_Depth=0;
 	m_InCalldef=0;
 	m_InMacro=0;
 	m_CmdFlags=0;
-	m_InLoop=0;	
+	m_InLoop=0;
+	m_Recursivity=10;
+	m_MaxLoops=100;
 
 	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,79);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
 
@@ -169,7 +169,8 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 	int macronumber=m_MacroNumber;
 	char* buf="      ";
 
-
+	// Initialize
+	
 	if(filename)											// input from file
  	{
 		if(!Source.Open(filename))							// open file
@@ -191,6 +192,8 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 	{
 	try
 	{
+		// Aquire next line
+
 		if(old) free(old);									// discard old versions	
 		if(label) free(label);			
 		if(opcode) free(opcode);
@@ -220,6 +223,8 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 		
 		g_Symbols.CurLine=old=line;							// remember start point
 		if(*line==0) continue;								// empty line, ignore
+
+		// Macro declarations
 
 		if(m_InMacro)										// inside macro declaration
 		{
@@ -350,9 +355,11 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 			else if(g_Symbols.Pass<2)						// only on pass 1
 				m_pMacrobody->AppendLine(old);				// add line to macro body
 			continue;										// next line
-		}
+		} // macro declaration
 
 		if(strchr("*;\n\r",*line)) continue;				// end mark or comment line, ignore
+
+		// Alias resolution
 
 		while(1)											// alias processing loop
 		{
@@ -375,10 +382,12 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 				line=line2;									// replace with new version
 			}												// do it again (for nested aliases)
 			else break;										// not an alias								
-		}
+		} // alias
 
 		g_Assm99.SkipSeps(&line," \t\n");					// skip spaces
 		if((strchr(";\n\r",*line))&&(*label==0)&&(*opcode==0)) continue;	// empty line, ignore
+
+		// Conditional assembly
 
 		if(falseif>=1)										// conditional assembly TODO: check this
 		{
@@ -408,7 +417,9 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 				continue;
 			}
 			else continue;									// otherwise skip line
-		}
+		} // condition skipped
+
+		// Label-only line
 
 		if((*label!=0)&&(*opcode==0))						// label-only line
 		{
@@ -416,6 +427,8 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 			CodeLabel(s1);									// check/create it
 			free(s1);
 		}
+
+		// Opcodes
 
 		else if((pNode=g_Assm99.FindOpcode(opcode)))					// check if it's an opcode
 		{
@@ -437,7 +450,9 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 			}
 			g_Symbols.IsInit();								// init symbols, if needed
 			g_Assm99.Assemble((int)pNode->payload,&line);	// assemble it
-		}
+		} // opcodes
+
+		// Data declaration
 
 		else if(((strcmp(opcode,"PROC")!=0)||(*line=='*'))&&(pNode=g_Symbols.Types.find(opcode)))		// check if it's a data type (accept PROC* not PROC)
 		{
@@ -445,11 +460,15 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 			DeclareData(label,opcode,pNode->payload,&line);	// process it
 		}
 
+		// Object declaration
+
 		else if((pClass=g_Symbols.FindClass(opcode)))		// check if it's a class name	
 		{
 			g_Symbols.IsInit();								// init symbols, if needed
 			DeclareObject(label,pClass,&line);				// declare an object
 		}
+
+		// Assembler command
 
 		else if((pNode=m_Commands.find(opcode)))			// check if it's an assembler command
 		{
@@ -483,7 +502,9 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 				trueif=0;
 				break;
 			}					
-		}
+		} // command
+
+		// Macro invocation
 
 		else if((pNode=g_Symbols.Macros.find(opcode)))		// check if it's a macro
 		{
@@ -516,7 +537,9 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 				}
 				return ret;									// return the error code
 			}
-		}
+		} // macro
+
+		// Caller macro
 
 		else if(m_pCallerChain&&m_pCallerChain->Find(opcode))	// check if known caller macro
 		{
@@ -526,7 +549,9 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 				continue;
 			}
 			ParseCall(&line,opcode);
-		}
+		} // caller
+
+		// Epilog macro
 
 		else if(g_Symbols.pCurProc&&g_Symbols.pCurProc->m_pCalltype&&g_Symbols.pCurProc->m_pCalltype->m_pEpilog)	// we're inside a proc with epilogs
 		{
@@ -557,10 +582,10 @@ int CEngine::Parse(CMacro *pMacro, STR filename)
 							g_Symbols.CurLine=NULL;					// no more current line
 						}
 						return ret;
-					}
-				}
-			}
-		}
+					} // if ret
+				} // if match
+			} // for loop
+		} // epilog
 
 		else
 			g_Log.Error("Illegal opcode or instruction",ERR_WARNING);
@@ -743,14 +768,14 @@ int CEngine::Macro(STR label, STR cmd, STR* pLine)
 	}
 	else if((strcmp(cmd,"REPEAT")==0)||(strcmp(cmd,"WHILE")==0)||(strcmp(cmd,"FOR")==0))	// create new loop
 	{
-		if((label!=NULL)&&(*label!=0))						// label provided
-			g_Log.Error("Label ignored with REPEAT/WHILE/FOR",ERR_BENIGN);
 		if(strcmp(cmd,"REPEAT")==0)
 			m_InLoop=1;										// remember loop type
 		else if(strcmp(cmd,"WHILE")==0)
 			m_InLoop=2;										
 		else if(strcmp(cmd,"FOR")==0)
 			m_InLoop=3;										
+		if((label!=NULL)&&(*label!=0)&&(m_InLoop!=3))		// label provided
+			g_Log.Error("Label ignored before REPEAT or WHILE",ERR_BENIGN);
 		m_NestedLoops=0;
 		m_NbLoops++;										// unique loop number
 		sprintf(pBuf,"$LOOP$%d",m_NbLoops);					// coin macro name
@@ -769,8 +794,8 @@ int CEngine::Macro(STR label, STR cmd, STR* pLine)
 		}
 		if(m_InLoop==2)										// WHILE loop
 		{
-			s=_strcata(" WHILE ",*pLine);
-			m_pMacrobody->AppendLine(s);
+			s=_strcata(" WHILE ",*pLine);					// reconstiture the WHILE statement
+			m_pMacrobody->AppendLine(s);					// save it at top of macro body
 			free(s);
 		}
 		else if(m_InLoop==3)								// FOR loop
@@ -778,7 +803,7 @@ int CEngine::Macro(STR label, STR cmd, STR* pLine)
 			s=GrabString(pLine,1);							// grab quoted string: initialization
 			s=_strcata(" ",s,2);							// add leading space
 			if(label)
-				s=_strcata(label,s,2);						// add leading label
+				s=_strcata(label,s,2);						// add leading label, if any
 		
 			if(**pLine!=',')								// skip mandatory comma
 			{
@@ -1378,14 +1403,21 @@ int CEngine::EndBlock(STR label, STR cmd, STR* pLine)
 	if(strcmp(cmd,"ELSEIF")==0) return 4;						// same as ELSE when IF is true
 	if(strcmp(cmd,"ELIF")==0) return 4;							// synonym
 
-	if((strcmp(cmd,"LOOP")==0)||(strcmp(cmd,"NEXT")==0))
+	if((g_Symbols.pCurMacro!=NULL)&&((strcmp(cmd,"LOOP")==0)||(strcmp(cmd,"NEXT")==0)))	// end of loop (except UNTIL, which is a condition)
 	{
-		g_Symbols.pCurMacro->Invoke(NULL,NULL);					// invoke new iteration
+		if(g_Symbols.pCurMacro->m_Invocations>m_MaxLoops)
+		{
+			g_Symbols.pCurMacro->Reset(0x07);					// exit macro
+			g_Log.Error("Too many repeats in FOR or WHILE loop",ERR_MISCODE);
+			return 1;
+		}
+		g_Symbols.pCurMacro->Reset(0x04);						// rewind to first line
+		g_Symbols.pCurMacro->m_Invocations++;					// so labels won't have same name
 		g_Symbols.pCurMacro->SetParam('Z',"2");
-		return(Parse(g_Symbols.pCurMacro,NULL));				// recursive call
+		return 0;												// keep processing the same macro
 	}
 
-	return 0;													
+	return 0;													// should never happen													
 }
 
 //--------------------------------------------------------
@@ -2468,18 +2500,23 @@ int CEngine::Ifs(STR label, STR cmd, STR* pLine)
 	{
 		if(EvalCondition(pLine,1))							// evaluate logical condition
 		{													// true: exit macro
-			m_InLoop=0;
-			m_InMacro=0;									// end of macro body, clear flag
-			m_pMacrobody=NULL;								// clear ptr
+			g_Symbols.pCurMacro->Reset(0x07);
 			return 0;
 		}
 		else												// false: repeat macro
 		{
-			g_Symbols.pCurMacro->Invoke(NULL,NULL);			// invoke it right away
-			return(Parse(g_Symbols.pCurMacro,NULL));		// recursive call to process the macro body
+			if(g_Symbols.pCurMacro->m_Invocations>m_MaxLoops)
+			{
+				g_Symbols.pCurMacro->Reset(0x07);					// exit macro
+				g_Log.Error("Too many repeats in REPEAT loop",ERR_MISCODE);
+				return 1;
+			}
+			g_Symbols.pCurMacro->Reset(0x04);				// rewind to first line
+			g_Symbols.pCurMacro->m_Invocations++;			// so labels don't have the same name
+			return 0;
 		}
 	}
-	else if((strcmp(cmd,"WHILE")==0)||(strcmp(cmd,"FOR")==0))	// WHILE-LOOP loop
+	else if((strcmp(cmd,"WHILE")==0)||(strcmp(cmd,"FOR")==0))	// WHILE-LOOP or FOR-NEXT loop
 	{
 		if((g_Symbols.pCurMacro)&&(g_Symbols.pCurMacro->GetParam('Z')))	// we're inside the loop
 		{
@@ -2495,10 +2532,9 @@ int CEngine::Ifs(STR label, STR cmd, STR* pLine)
 			}
 		}
 		else												// first time we see WHILE
-			return Macro(label,cmd,pLine);					// enter new macro def
-			
+			return Macro(label,cmd,pLine);					// enter new macro def	
 	}
-	else if(EvalCondition(pLine,1))							// evaluate logical condition
+	else if(EvalCondition(pLine,1))							// IF ELIF 
 		return 2;											// report true
 	else 
 		return 5;											// report false
@@ -2649,6 +2685,26 @@ int CEngine::Pragma(STR label, STR cmd, STR* pLine)
 	else if(strcmp(directive,"NOINIT")==0)
 	{
 		g_Symbols.m_Initialized=-1;							// init only works if 0
+	}
+
+	// Set limits
+
+	else if(strcmp(directive,"MAXLOOPS")==0)
+	{
+		val=EvalExpression(pLine,4);						// grab flag value
+		if(val.Value==0)
+			m_MaxLoops=MAXLOOPS;							// 0 means default
+		else
+			m_MaxLoops=val.Value;
+	}
+
+	else if(strcmp(directive,"MACRODEPTH")==0)
+	{
+		val=EvalExpression(pLine,4);						// grab flag value
+		if(val.Value==0)
+			m_Recursivity=MACRODEPTH;						// 0 means default
+		else
+			m_Recursivity=val.Value;
 	}
 
 	// Set record length and compression
@@ -6803,13 +6859,14 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 // TODO: MOVE accept arrays, structures, whole objects, absolute addreses
 
 // TODO: PRAGMA SYMTAB
+// TODO: output list file with 9900 code and souce in parallel, offset optional, macros optionally expanded.
 
 // TODO: rearrange label flags so user can have private flags in call type (or add user-defined flag word?)
 // TODO: Calltype flags: NEAR/FAR, GLOBAL/MEMBER/STATIC, VIRTUAL/FINAL, ADDRESS/REG/REGINC/INDEXED/OFFSET/INDIRECT/OBJECT/PTR, # of arguments?
 // TODO: finer distribution of error codes, restrict to pass 1 as parameter
 
-// DECIDE: decide if non-virtual BL proc should be in v-table
-// DECIDE: inner classes ? 
+// DECIDE: decide if non-virtual BL proc should be in v-table. Ditto for BLWP with global workspace.
+// DECIDE: inner classes ? Just use a flag in declaration to restrict scope: INSIDE classname ?
 
 
 // Debugger BUG99 tasks tab in project window: TODO, BUG, FEATURE/WISH, PROBLEM, DECIDE, CHECK

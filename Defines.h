@@ -113,12 +113,16 @@
 #define ERR_COMMENT 1
 
 // Call types
-	#define CT_SYMBOLIC 0
-	#define CT_INDIRECT 1
-	#define CT_OBJECT 2
-	#define CT_PTR 3
-	#define CT_REGISTER 4
-	#define CT_REGPTR 5
+#define CT_SYMBOLIC 0
+#define CT_INDIRECT 1
+#define CT_OBJECT 2
+#define CT_PTR 3
+#define CT_REGISTER 4
+#define CT_REGPTR 5
+
+// Assembler options
+#define MAXLOOPS 100
+#define MACRODEPTH 10
 
 
 

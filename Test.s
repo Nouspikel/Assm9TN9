@@ -1,8 +1,10 @@
 * Test conditional loops
 * ======================
+	PRAGMA MAXLOOPS 20
+
 	CSEG	"TEST","$DATA"
 
-
+	CLR	R2
 
 * FOR-NEXT loop
 * -------------
