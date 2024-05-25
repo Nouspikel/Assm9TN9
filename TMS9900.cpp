@@ -132,7 +132,7 @@ int CTMS9900::Assemble(int value,STR* pLine)
 			break;
 		case 12:											// CRU bits (SBO SBZ TB)
 			if(g_Symbols.pCurProc&&(g_Symbols.pCurProc->m_Uses&0x1000)==0)
-				g_Log.Error("R12 not declared for use in this PROC",ERR_COMMENT);
+				g_Log.Error("R12 not declared for use in this PROC",ERR_BENIGN);
 			val=EvalExpression(pLine,1);					// get bit number
 			g_Output.EncodeWord(op|(val.Value&0x00FF));		// encode it
 			break;
@@ -168,7 +168,7 @@ int CTMS9900::Assemble(int value,STR* pLine)
 			break;
 		case 4:												// global,bits (STCR LDCR)
 			if(g_Symbols.pCurProc&&(g_Symbols.pCurProc->m_Uses&0x1000)==0)
-				g_Log.Error("R12 not declared for use in this PROC",ERR_COMMENT);
+				g_Log.Error("R12 not declared for use in this PROC",ERR_BENIGN);
 			val=GetGlobal(pLine);							// get address
 			SkipSeps(pLine,",");
 			val2=EvalExpression(pLine,4);					// get count
@@ -283,13 +283,13 @@ int CTMS9900::GetRegister(STR* pLine, int writing)
 	val=EvalExpression(pLine,0);							// grab register number (0 = trick for *Rn+)
 	
 	if((val.Value<0)||(val.Value>15)) 						// check it
-		g_Log.Error("Illegal register number (valid: 0-15)",ERR_MISCODE);
+		g_Log.Error("Illegal register number (valid: 0-15)",ERR_MISCODE,1);
 	if(g_Symbols.pCurProc&&(g_Symbols.pCurProc->m_Uses&(0x0001<<val.Value))==0)
 	{
 		if(writing)
-			g_Log.Error("Writing to register not declared for use in this PROC",ERR_WARNING);
+			g_Log.Error("Writing to register not declared for use in this PROC",ERR_WARNING,1);
 		else
-			g_Log.Error("Register not declared for use in this PROC",ERR_COMMENT);
+			g_Log.Error("Register not declared for use in this PROC",ERR_BENIGN,1);
 	}
 
 	return val.Value;
@@ -314,7 +314,7 @@ CValue CTMS9900::GetGlobal(STR* pLine, int writing)
 			(*pLine)++;										// skip the +
 			if(g_Symbols.pCurProc&&(g_Symbols.pCurProc->m_Uses&(0x0001<<reg))==0)
 			{
-				g_Log.Error("Incrementing register not declared for use in this PROC",ERR_WARNING);
+				g_Log.Error("Incremented register not declared for use in this PROC",ERR_WARNING,1);
 			}
 		}
 		val.Flags|=(reg<<8);								// add register number
@@ -335,13 +335,13 @@ CValue CTMS9900::GetGlobal(STR* pLine, int writing)
 	val=EvalExpression(pLine,4);							// TODO: mechanism to stop on ( without causing errors
 	val.Flags|=VF_SYMBOLIC;									// flag for register indexing
 	if(writing&&(val.Flags&VF_CONST))
-		g_Log.Error("Modifying a constant",ERR_MISCODE);
+		g_Log.Error("Modifying a constant",ERR_MISCODE,1);
 	if(**pLine=='(')										// @nnnn(Rx)  otherwise, reg=0
 	{
 		(*pLine)++;											// skip the ( sign
 		reg=GetRegister(pLine)&0x0F;						// grab register number
 		if(**pLine!=')')
-			g_Log.Error("Missing ) in @aaaa(Rn) notation",ERR_MISCODE);
+			g_Log.Error("Missing ) in @aaaa(Rn) notation",ERR_MISCODE,1);
 		else
 			(*pLine)++;										// skip the )
 		val.Flags|=(reg<<8)&VF_REGMASK;
@@ -357,7 +357,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 	CAVLnode* pNode;
 	CLabel* pLabel;
 	CLabel Fake;
-	CChain* pMbr;
+	CLabel* pMbr;
 	CClass* pClass=NULL;
 	STR label;
 	STR line;
@@ -389,7 +389,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 	else
 	{
 		label=GrabLabel(pLine,"@:#");						// isolate label name
-		if(!label) return val;								// error: end of line or malloc error
+		if((!label)||(*label==0)) return val;				// error: end of line (or malloc error)
 	}
 
 	// Resolve SUPER keyword
@@ -398,19 +398,19 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 	{
 		if(g_Symbols.pCurClass==NULL)
 		{
-			g_Log.Error("SUPER is only valid within a class",ERR_ENDLINE);
+			g_Log.Error("SUPER is only valid within a class",ERR_ENDLINE,1);
 			return val;
 		}
 		if(**pLine=='.')
 			(*pLine)++;										// skip the dot
 		else
 		{
-			g_Log.Error("Expected syntax: SUPER.labelname ",ERR_ENDLINE);
+			g_Log.Error("Expected syntax: SUPER.labelname ",ERR_ENDLINE,1);
 			return val;
 		}
 		if(g_Symbols.pCurClass->m_pBaseClass==NULL)
 		{
-			g_Log.Error("SUPER ignored within a base class",ERR_WARNING);
+			g_Log.Error("SUPER ignored within a base class",ERR_WARNING,1);
 		}
 		else
 		{
@@ -419,7 +419,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 			if(!label) return val;							// error: end of line (or malloc error)
 			if(strchr(label,':'))							// class provided
 			{
-				g_Log.Error("Cannot specify :class with SUPER",ERR_ENDLINE);
+				g_Log.Error("Cannot specify :class with SUPER",ERR_ENDLINE,1);
 				return val;
 			}
 		}
@@ -447,7 +447,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 	{
 		if(g_Symbols.Pass>1)
 		{
-			g_Log.Error("Label not found on pass 2",ERR_ENDLINE);
+			g_Log.Error("Label not found on pass 2",ERR_ENDLINE,2);
 			return val;
 		}
 		pLabel=&Fake;										// point to fake label for rest of routine
@@ -463,7 +463,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 			val.Flags|=(SN_NONE&VF_SEGMASK);				// otherwise set "no segment" flag
 		if((pLabel->m_Flags&LF_LOCAL)&&(g_Symbols.pCurSeg)&&(pLabel->m_pSegment!=g_Symbols.pCurSeg)&&(pLabel->m_pSegment!=g_Symbols.pCurSeg->m_pDataseg))
 		{
-			g_Log.Error("LOCAL label accessed from another segment",ERR_ENDLINE);
+			g_Log.Error("LOCAL label accessed from another segment",ERR_ENDLINE,1);
 			return val;
 		}
 	}
@@ -480,7 +480,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 		{
 			val.Flags|=VF_ELEMENT;							// set array-element flag
 			if(i>=3)
-				g_Log.Error("Too many dimensions (maximum 4)",ERR_ENDLINE);
+				g_Log.Error("Too many dimensions (maximum 4)",ERR_ENDLINE,1);
 			else
 				i++;
 			(*pLine)++;										// skip the [
@@ -488,16 +488,21 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 			if(**pLine==']')
 				(*pLine)++;									// skip the ]
 			else
-				g_Log.Error("Missing ] in array notation",ERR_WARNING);
+				g_Log.Error("Missing ] in array notation",ERR_BENIGN,1);
 			if(pLabel->m_Dim[i]==0)							// safety check
 			{
-				g_Log.Error("Size of array element is undefined",ERR_MISCODE);
+				g_Log.Error("Size of array element is undefined",ERR_MISCODE,1);
 				continue;									
 			}
 			for(j=0;j<i;j++) index.Value*=pLabel->m_Dim[j];	// size of previous elements 
-			val.Value+=(index.Value*pLabel->m_pType->m_Size)&0xFFFF;	// get offset of the requested element
+			if(pLabel->m_pType)								// structure type
+				val.Value+=(index.Value*pLabel->m_pType->m_Size)&0xFFFF;	// get offset of the requested element
+			else if(pLabel->m_pClass)						// object
+				val.Value+=(index.Value*pLabel->m_pClass->m_Size)&0xFFFF;	// get offset of the requested element
 			continue;										// in case it's ar array of arrays, structures or unions
 		}
+
+		// name.member syntax
 
 		if(**pLine=='.')									// member syntax
 		{
@@ -536,7 +541,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 				{
 					if(**pLine!='.')
 					{
-						g_Log.Error(".$TYPE notation requires type member name (e.g. .$TYPE.$DEMAND)",ERR_WARNING);
+						g_Log.Error(".$TYPE notation requires type member name (e.g. .$TYPE.$DEMAND)",ERR_WARNING,1);
 						return val;
 					}
 					(*pLine)++;								// skip the second dot
@@ -561,29 +566,41 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 						val.Value=pLabel->m_pType->m_Dim[3];
 				}
 				else
-					g_Log.Error("Illegal use of $name",ERR_ENDLINE);		// fall through for all other $xxxx notation
+					g_Log.Error("Illegal use of $name",ERR_ENDLINE,1);		// fall through for all other $xxxx notation
 				val.Flags&=~(VF_RELOC|VF_SEGMASK);			// remove reloc flag and segment number: we're returning an immediate value
 				val.Flags|=(SN_NONE&VF_SEGMASK);			// not in a segment
 				return val;
-			}
-			for(pMbr=pLabel->m_pMembers;pMbr;pMbr=pMbr->m_pNext)	// iterate list of members
+			} // .$xxx metadata
+
+			// class member
+
+			if(pLabel->m_pClass&&(pLabel->m_pClass->m_pMembers))	// object
 			{
-				if(pMbr->m_pLabel==NULL) continue;			// should never happen
-				if(strcmp(pMbr->m_pLabel->m_Name,member)==0)	// find member by name
+				pMbr=pLabel->m_pClass->FindMember(member);	// find member data, including in baseclasses
+				if(!pMbr)									// not found
 				{
-					val.Value+=pMbr->m_pLabel->m_Value;		// found: add its offset
-					val.pLabel=pMbr->m_pLabel;
-					break;									// and stop looking
+					g_Log.Error("Class member unknown",ERR_MISCODE,1);
+					break;
 				}
-			}
+			} 			
+			else if(pLabel->m_pType&&(pLabel->m_pType->m_pMembers))	// structure type
+				pMbr=pLabel->m_pType->m_pMembers->Find(member);			// search member list in type
+			else
+				pMbr=pLabel->m_pMembers->Find(member);		// search member list in structure/union
+
 			if(!pMbr)										// not found
 			{
-				if(g_Symbols.Pass>1) g_Log.Error("Structure/union member unknown",ERR_MISCODE);
-				break;
+				g_Log.Error("Structure/union member unknown",ERR_MISCODE,1);
+				break;										// exit complex name loop
 			}
-			pLabel=pMbr->m_pLabel;							// in case member is itself an array, structure ou union
+			if(pMbr->m_Flags&LF_STATIC)						// static class member
+				val.Value=pMbr->m_Value;					// restart from its address/offset
+			else
+				val.Value+=pMbr->m_Value;					// non_static: add its offset
+			val.pLabel=pMbr;								// remember last label
+			pLabel=pMbr;									// in case member is itself an array, structure etc.
 			continue;							
-		}
+		} // .member
 		break;												// done with complex notation
 	} // for (complex)
 	return val;

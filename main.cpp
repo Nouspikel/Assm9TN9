@@ -13,6 +13,7 @@
 #include "Engine.h"
 #include "Objectfile.h"
 #include "Logfile.h"
+#include "Listfile.h"
 #include "Symbols.h"
 #include "Script.h"
 
@@ -25,7 +26,7 @@ CEngine g_Engine;				// Command handler
 CTMS9900 g_Assm99;				// TMS9900 language 
 CObjectfile g_Output;			// Output tagged-object file 
 CLogfile g_Log;					// Output log file
-
+CListfile g_List;				// Output list file
 
 
 /*
@@ -156,6 +157,7 @@ main(int argc, char *argv[])
 
 	g_Log.Open("Errors.log");
 	g_Log.m_WarnLevel=-1;
+	g_List.Open("Test.lst");
 
 	CScript Script("Test.spt");
 	Script.Run();
@@ -184,25 +186,3 @@ main(int argc, char *argv[])
 	return 0;
 }
 
-/*
-class CLabel
-{
-	STR m_Name;					// label name
-	int m_Value;				// label value
-	CType* m_pType;				// ptr to data type
-	int m_Size;					// total size if union/structure/object
-	int m_Flags;				// array/union/structure/object
-	CLabel* m_pMembers;			// pointer to first member (which points to next till NULL)
-};
-
-class SType
-{
-	STR m_Name;					// data type name
-	int m_Align;				// alignment 1,2,4,etc.
-	int m_Size;					// size in bytes (0=variable)
-	int m_Demand;				// flags required for type compatibility
-	int m_Reject;				// incompatible flags
-	int m_Tolerate;				// flags that generate warning
-}
-
-*/

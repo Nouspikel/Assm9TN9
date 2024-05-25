@@ -19,7 +19,7 @@ CClass::CClass()
 	m_Flags=LF_CLASS;
 //	m_Heritance=0;
 	m_pBaseClass=NULL;
-	m_pMembers=NULL;
+	m_pMemberProcs=NULL;
 	m_pImplements=NULL;
 	m_pFriends=NULL;
 	m_IniClass=0;
@@ -36,7 +36,7 @@ CClass::CClass(STR name)
 	m_Flags=LF_CLASS;
 //	m_Heritance=0;
 	m_pBaseClass=NULL;
-	m_pMembers=NULL;
+	m_pMemberProcs=NULL;
 	m_pImplements=NULL;
 	m_pFriends=NULL;
 	m_IniClass=0;
@@ -44,19 +44,32 @@ CClass::CClass(STR name)
 }
 
 
-/*/--------------------------------------------------------
-// See if data label exists in base classes
 //--------------------------------------------------------
-CLabel* CClass::FindLabel(STR name)
+// See if data mamber exists in base classes
+//--------------------------------------------------------
+CLabel* CClass::FindMember(STR name)
 {
+	char buf[80];
+	char* longname=buf;
 	CLabel* pLab;
 
-	if((pLab=g_Symbols.FindLabel(name,1,this)))				// find label in current class
-		return pLab;										// found
+	if(m_pMembers)											// this class has data members
+	{
+		if((pLab=m_pMembers->Find(name)))					// find label in current class
+			return pLab;									// found
+	
+		longname=_strdup(name);								// append :classname
+		strcat(longname,":");
+		strcat(longname,m_Name);
+		pLab=m_pMembers->Find(longname);					// find label in current class
+		if(pLab) return pLab;								// found
+	}
+	
 	if(m_pBaseClass)										// if there is a base class
-		return m_pBaseClass->FindLabel(name);				// try to find it there, recursively
+		return m_pBaseClass->FindMember(name);				// try to find it there, recursively
+
 	return NULL;											// else not found
-} */
+} 
 
 //--------------------------------------------------------
 // See if class named is a base class of current one
@@ -66,6 +79,19 @@ CClass* CClass::FindBaseclass(STR classname)
 	if(strcmp(m_Name,classname)==0) return this;			// match found to current class
 	if(m_pBaseClass)										// if there is a base class
 		return m_pBaseClass->FindBaseclass(classname);		// try to match it, recursively
+	return NULL;											// else not found
+}
+
+//--------------------------------------------------------
+// See if class named is an inner class of current one
+//--------------------------------------------------------
+CClass* CClass::FindInnerclass(STR classname)
+{
+	CClass* pClass;
+
+	if((pClass=g_Symbols.FindClass(classname,m_Name))) return pClass;
+	if(m_pBaseClass)										// if there is a base class
+		return m_pBaseClass->FindInnerclass(classname);		// search it, recursively
 	return NULL;											// else not found
 }
 

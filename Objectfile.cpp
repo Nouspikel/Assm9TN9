@@ -11,10 +11,12 @@
 #include "Source.h"
 #include "Symbols.h"
 #include "Logfile.h"
+#include "Listfile.h"
 #include "Objectfile.h"
 
 extern CSymbols g_Symbols;
 extern CLogfile g_Log;
+extern CListfile g_List;
 		
 //////////////////////////////////////////////////////////
 // CObjectfile class. Handles the output file
@@ -236,22 +238,26 @@ void CObjectfile::EncodeWord(int value, int indata, int segment)
 			NextRec(2);
 			OutputTag('B');
 			OutputWord(value);
+			g_List.CodeWord(value,'B');
 			break;
 		case SN_PSEG&VF_SEGMASK:							// $PSEG-relative	
 			NextRec(2);
 			OutputTag('C');
 			OutputWord(value);
+			g_List.CodeWord(value,'C');
 			break;
 		case SN_DATA:										// $DATA-relative	
 			NextRec(2);
 			OutputTag('T');
 			OutputWord(value);
+			g_List.CodeWord(value,'T');
 			break;
 		default:											// all other segments
 			NextRec(4);
 			OutputTag('N');
 			OutputWord(value);
 			OutputWord(segment);
+			g_List.CodeWord(value,'N');
 			break;
 		}
 	}

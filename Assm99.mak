@@ -55,6 +55,7 @@ CLEAN :
 	-@erase "$(INTDIR)\Class.obj"
 	-@erase "$(INTDIR)\Engine.obj"
 	-@erase "$(INTDIR)\Labels.obj"
+	-@erase "$(INTDIR)\Listfile.obj"
 	-@erase "$(INTDIR)\Logfile.obj"
 	-@erase "$(INTDIR)\Macros.obj"
 	-@erase "$(INTDIR)\main.obj"
@@ -95,6 +96,7 @@ LINK32_OBJS= \
 	"$(INTDIR)\Class.obj" \
 	"$(INTDIR)\Engine.obj" \
 	"$(INTDIR)\Labels.obj" \
+	"$(INTDIR)\Listfile.obj" \
 	"$(INTDIR)\Logfile.obj" \
 	"$(INTDIR)\Macros.obj" \
 	"$(INTDIR)\main.obj" \
@@ -132,6 +134,7 @@ CLEAN :
 	-@erase "$(INTDIR)\Class.obj"
 	-@erase "$(INTDIR)\Engine.obj"
 	-@erase "$(INTDIR)\Labels.obj"
+	-@erase "$(INTDIR)\Listfile.obj"
 	-@erase "$(INTDIR)\Logfile.obj"
 	-@erase "$(INTDIR)\Macros.obj"
 	-@erase "$(INTDIR)\main.obj"
@@ -176,6 +179,7 @@ LINK32_OBJS= \
 	"$(INTDIR)\Class.obj" \
 	"$(INTDIR)\Engine.obj" \
 	"$(INTDIR)\Labels.obj" \
+	"$(INTDIR)\Listfile.obj" \
 	"$(INTDIR)\Logfile.obj" \
 	"$(INTDIR)\Macros.obj" \
 	"$(INTDIR)\main.obj" \
@@ -233,6 +237,7 @@ DEP_CPP_MAIN_=\
 	".\Defines.h"\
 	".\Engine.h"\
 	".\Labels.h"\
+	".\Listfile.h"\
 	".\Logfile.h"\
 	".\Macros.h"\
 	".\Objectfile.h"\
@@ -359,6 +364,7 @@ SOURCE=.\ObjectFile.cpp
 DEP_CPP_OBJEC=\
 	".\Defines.h"\
 	".\Labels.h"\
+	".\Listfile.h"\
 	".\Logfile.h"\
 	".\Macros.h"\
 	".\Objectfile.h"\
@@ -381,6 +387,7 @@ DEP_CPP_ENGIN=\
 	".\Defines.h"\
 	".\Engine.h"\
 	".\Labels.h"\
+	".\Listfile.h"\
 	".\Logfile.h"\
 	".\Macros.h"\
 	".\Objectfile.h"\
@@ -472,6 +479,19 @@ DEP_CPP_CLASS=\
 	
 
 "$(INTDIR)\Class.obj" : $(SOURCE) $(DEP_CPP_CLASS) "$(INTDIR)"
+
+
+# End Source File
+################################################################################
+# Begin Source File
+
+SOURCE=.\Listfile.cpp
+DEP_CPP_LISTF=\
+	".\Defines.h"\
+	".\Listfile.h"\
+	
+
+"$(INTDIR)\Listfile.obj" : $(SOURCE) $(DEP_CPP_LISTF) "$(INTDIR)"
 
 
 # End Source File

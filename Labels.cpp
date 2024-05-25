@@ -103,7 +103,7 @@ CLabel::CLabel(STR name, int value, CSegment* pSegment, CType* pType, CClass* pC
 	m_pClass=pClass;
 	m_pCalltype=NULL;
 	m_pMembers=NULL;
-	if(pType)
+	if(pType)												// init dimensions from type
 	{
 		m_Size=pType->m_Size;
 		m_Dim[0]=pType->m_Dim[0];
@@ -113,15 +113,20 @@ CLabel::CLabel(STR name, int value, CSegment* pSegment, CType* pType, CClass* pC
 		if(pType->m_pMembers)
 			m_pMembers=new CChain(pType->m_pMembers);
 	}
-	else
+	else													// no type: init dimensions as 0
 	{
 		m_Size=0;
 		m_Dim[0]=m_Dim[1]=m_Dim[2]=m_Dim[3]=0;
 	}
-	if(pClass)
-		m_Flags=LF_OBJECT;
-	else
-		m_Flags=0;
+
+	m_Flags=0;
+	if(pClass)												// class specified
+	{
+		if(pType)											// type also: it's a member
+			m_Flags|=LF_MEMBER;
+		else
+			m_Flags|=LF_OBJECT;								// no type: it's an object
+	}
 }
 
 //--------------------------------------------------------

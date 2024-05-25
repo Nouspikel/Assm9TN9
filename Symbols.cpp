@@ -446,15 +446,24 @@ CLabel* CSymbols::SearchNamespace(STR nspace, STR s1, STR s2, STR s3, STR s4, ST
 //--------------------------------------------------------
 // Find a class name
 //--------------------------------------------------------
-CClass* CSymbols::FindClass(STR Name)
+CClass* CSymbols::FindClass(STR Name,STR Innerclass)
 {
 	STR s;
+	STR name2;
 	CAVLnode* pNode;
 	CChain* pChain;
 
+	if(Innerclass)											// inner class, called from CClass::FindInnerclass()
+	{
+		name2=_strcata(":",Innerclass);
+		name2=_strcata(Name,name2,2);
+	}
+	else
+		name2=strdup(Name);
+
 	if(CurNamespace&&CurNamespace[0])						// look in current namespace, if any
 	{
-		s=_strcata(Name,CurNamespace);
+		s=_strcata(name2,CurNamespace);
 		pNode=Classes.find(s);
 		free(s);
 		if(pNode) return (CClass*)pNode->payload;
@@ -462,7 +471,7 @@ CClass* CSymbols::FindClass(STR Name)
 
 	if(pCurSeg)												// if current segment exists
 	{
-		s=_strcata(Name,"#");
+		s=_strcata(name2,"#");
 		s=_strcata(s,pCurSeg->m_Name,1);
 		pNode=Classes.find(s);
 		free(s);
@@ -473,15 +482,18 @@ CClass* CSymbols::FindClass(STR Name)
 	{
 		for(pChain=g_Symbols.pUsing;pChain&&pChain->m_Name;pChain=pChain->m_pNext)	// search chain of used namespaces
 		{
-			s=_strcata(Name,pChain->m_Name);
+			s=_strcata(name2,pChain->m_Name);
 			pNode=Classes.find(s);
 			free(s);
 			if(pNode) return (CClass*)pNode->payload;
 		}
 	}
 
-	pNode=Classes.find(Name);								// try without decoration
+	pNode=Classes.find(name2);								// try without decoration
 	if(pNode) return (CClass*)pNode->payload;
+
+	if((Innerclass==NULL)&&(pCurClass))						// try as an inner class of current class
+		return pCurClass->FindInnerclass(Name);
 
 	return NULL;											// not found
 }

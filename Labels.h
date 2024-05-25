@@ -71,7 +71,7 @@ public:
 	int m_Min;				// minimum value (for enum)
 	int m_Max;				// maximum value
 	int m_Step;				// step value
-	CChain* m_pMembers;		// for structures and unions: list of member variables
+	CChain* m_pMembers;		// for classes, structures and unions: list of member variables
 
 	CType();				// default constuctor
 	CType(STR name);
@@ -93,7 +93,7 @@ public:
 	int m_Flags;			// array, structure, union,...
 	int m_Size;				// total size
 	short m_Dim[4];			// dimensions	
-	CChain* m_pMembers;		// for structures and unions: list of member variables
+	CChain* m_pMembers;		// for classes, structures and unions: list of member variables
 	CCalltype* m_pCalltype;	// calling type (for PROCs)
 	CClass* m_pClass;		// class (for objects)
 
@@ -111,7 +111,7 @@ class CProc : public CLabel
 public:
 	CProc(STR name, int type, CSegment* pSegment);
 	int	m_Uses;				// writable registers
-	int	m_NestedUse;		// include registers used be nested calls
+	int	m_NestedUse;		// include registers used by nested calls
 	CChain* m_pParams;		// parameter list
 	CLabel* m_pRetval;		// return value
 	CValue m_Wregs;			// workspace (for BLWP procs)
@@ -123,10 +123,10 @@ public:
 class CClass: public CLabel
 {
 public:
+	CClass* FindInnerclass(STR classname);
 	int IsFriend(STR name);
 	CClass* FindBaseclass(STR classname);
-	int m_MaxSize;
-//	CLabel* FindLabel(STR name);
+	CLabel* FindMember(STR name);
 	CClass(STR name);
 	CClass();
 
@@ -134,9 +134,10 @@ public:
 //	int m_Heritance;		// type of inheritance
 	CChain* m_pImplements;	// list of implemented interfaces
 	CChain* m_pFriends;		// list of friend functions
-	CChain* m_pMembers;		// list of member procs
+	CChain* m_pMemberProcs;	// list of member procs
 	CChain m_Objects;		// list of objects to initialize
 	int	m_IniClass;			// PC address of v-tab init data
+	int m_MaxSize;
 };
 
 

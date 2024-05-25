@@ -441,7 +441,7 @@ int CParser::EvalCondition(STR* pLine, int level)
 }
 
 //--------------------------------------------------------
-// Evaluate logical comparison	TODO: find symbols for unsigned comparision L, LE, H, HE maybe >#  >=#  ># >=#  or _>  _>=  _<  _<=
+// Evaluate logical comparison	
 //--------------------------------------------------------
 int CParser::EvalComparison(STR* pLine,int term1)
 {

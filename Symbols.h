@@ -7,7 +7,7 @@
 class CSymbols
 {
 public:
-	CClass* FindClass(STR Name);
+	CClass* FindClass(STR Name, STR Innerclass=NULL);
 	int Pass;				// pass number
 	int SegNb;				// next segment number
 	int m_LastAnon;			// last anonymous label so far

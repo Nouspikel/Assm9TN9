@@ -168,7 +168,7 @@ int CScript::Comp(STR* pLine)
     if(**pLine) filename1=GrabString(pLine);
     if((!filename1)||(filename1[0]==0))						// safety check
     {
-        g_Log.Error("Script COMP: Filename 1 (quoted string) missing",ERR_COMMENT);
+        g_Log.Error("Script COMP: Filename 1 (quoted string) missing",ERR_WARNING);
         return 1;
     }
     
@@ -176,7 +176,7 @@ int CScript::Comp(STR* pLine)
     if(**pLine) filename2=GrabString(pLine);  
     if((!filename2)||(filename2[0]==0))               
     {
-        g_Log.Error("Script COMP: Filename 2 (quoted string) missing",ERR_COMMENT);
+        g_Log.Error("Script COMP: Filename 2 (quoted string) missing",ERR_WARNING);
         free(filename1);
         return 1;
     }
@@ -190,7 +190,7 @@ int CScript::Comp(STR* pLine)
     else if(strcmp(mode,"TAGS")==0) compmode=4;
     else
     {
-        g_Log.Error("Script COMP: Illegal comparison mode",ERR_COMMENT);
+        g_Log.Error("Script COMP: Illegal comparison mode",ERR_WARNING);
         free(filename1);
         free(filename2);
         return 1;  
@@ -202,7 +202,7 @@ int CScript::Comp(STR* pLine)
 	file1.open(filename1,ios::nocreate);
 	if(!file1)
 	{
-        g_Log.Error("Script COMP: Cannot open file 1",ERR_COMMENT);
+        g_Log.Error("Script COMP: Cannot open file 1",ERR_ENDLINE);
         if(filename1) free(filename1);                
         if(filename2) free(filename2);
         free(mode);
@@ -213,7 +213,7 @@ int CScript::Comp(STR* pLine)
 	file2.open(filename2,ios::nocreate);
 	if(!file2)
 	{
-        g_Log.Error("Script COMP: Cannot open file 2",ERR_COMMENT);
+        g_Log.Error("Script COMP: Cannot open file 2",ERR_ENDLINE);
         if(filename1) free(filename1);                
         if(filename2) free(filename2);
         free(mode);
