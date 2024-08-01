@@ -1,8 +1,12 @@
 #define STR char*
 #define CSTR const char*
-class CListfile
+#define NFIELDS 16
+class CListfile: public CParser
 {
 protected:
+	CValue GetModifier(STR* pLine, int Default);			// get (modifiers) after a field
+	int	m_Demand;											// filter flags: mandatory flags
+	int m_Forbid;											// filter flags: forbidden flags
 	int m_ShowAddress;										// flag: include address in output
 	int m_ShowSegment;										// size of segment number in address field (0=don't show)
 	char m_Sep0;											// separator after segment
@@ -24,8 +28,30 @@ protected:
 	char* m_SourceLine;										// memorized source line
 	char* m_CodeLine;										// coined code line
 	char* m_AddressLine;									// address code line
-	char* _strcata(CSTR str1, CSTR str2, int del);			// helper fct, concatenate with malloc
+	int m_Order[3*NFIELDS+1];								// field to output, by order of appearance
+	int m_Size[3*NFIELDS+1];								// size of text fields
+	char m_Pad[3*NFIELDS+1];								// padding characters
+	char m_Sep[3*NFIELDS+1];								// separators
+	STR m_SubHeader;										// subtable 1 header
+	STR m_SubHeader2;										// subtable 2 header
 public:
+	void OutputAlias(STR Name, STR Value);					// output one alias
+	void AliasTable(STR* pLine);							// output alias table
+	void OutputMacro(CMacro* pMac, int subtable);			// output one macro
+	void MacroTable(STR* pLine, int subtable);				// output macro table
+	void OutputCalltype(CCalltype* pType);					// output one call type
+	void CalltypeTable(STR* pLine);							// output call type table
+	void OutputType(CType* pType);							// output one data type
+	void TypeTable(STR* pLine);								// output data type table
+	void OutputSegment(CSegment* pSeg);						// output one segment
+	void SegmentTable(STR* pLine);							// output segment table
+	void OutputClass(CLabel* pLab);							// output one class
+	void ClassTable(STR* pLine);							// output class table
+	void OutputProc(CLabel* pLab,int subtable);				// output one proc
+	void ProcTable(STR* pLine, int subtable);				// output proc table
+	void OutputSymbol(CLabel* pLab, int subtable);			// output one label
+	void SymbolTable(STR* pLine, int subtable);				// output symbol table
+	static void OutputItem(CAVLnode* pNode, int i);			// output one item in a table
 	void SetFormat(int show=-1, int segsep=-1, int addrseg=-1, int addrsep=-1, int code1=-1, int code2=-1, int code3=-1, int codetag=-1, int wordsep=-1, int codesep=-1,int source1=-1,int source2=-1, int source=-1, int sourcemac=-1);
 	CListfile();											// default constructor
 	CListfile(char* filename);								// constructor with file name

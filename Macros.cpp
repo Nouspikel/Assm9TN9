@@ -94,6 +94,8 @@ CMacro::CMacro()
 	m_Body=NULL;
 	m_Invocations=0;
 	m_pNext=NULL;
+	m_Type=0;
+	m_LineNb=0;
 	for(int i=0;i<=35;i++)
 	{
 		m_Param[i]=NULL;							// in case it will be reused
@@ -115,6 +117,8 @@ CMacro::CMacro(CMacro* pMac)
 	m_Body=NULL;
 	m_Invocations=0;
 	m_pNext=NULL;
+	m_LineNb=0;
+	m_Type=pMac->m_Type;
 	for(i=0;i<=35;i++)
 	{
 		m_Param[i]=NULL;							// in case it will be reused
@@ -168,6 +172,7 @@ void CMacro::Reset(int what)
 			m_Sep[i]=NULL;
 			m_Default[i]=NULL;
 			m_Order[i]=i;								// ordered numerically
+			m_Type=0;
 		}
 	}
 
@@ -178,31 +183,37 @@ void CMacro::Reset(int what)
 	}
 }
 
-
 //----------------------------------------------------------------------------------
 // Macro declaration line
 //----------------------------------------------------------------------------------
 int CMacro::Declare(STR name, STR params)
 {
-	int i=0,j=1,p,req,greedy,min,max;
+	int i=0,j=1,p,req,greedy,min=0,max;
 	char sep=',',quote;
 	STR temp;
 	STR dummy=",";
 
 	m_Name=_strdup(name);								// set name
+	m_MinPar=m_MaxPar=m_Greedy=0;						// no parameters yet
 
-	if((!params)||(*params==0)) return 0;				// no parameters
+	if((!params)||(*params==0))							// no parameters
+		return 0;
 
 		// parameters declared by name
 
 	if(*params=='%')									
 	{
+		m_Type=2;
 		params++;										// skip the %
 		while(1)										// process named parameter
 		{
-			if((req=*params)=='!')						// mandatory parameter
+			req=0;
+			if(*params=='!')							// mandatory parameter
+			{
+				req=1;									// required
 				params++;								// skip the !
-			if((greedy=*params)=='+')					// greedy parameter
+			}
+			if(greedy=(*params=='+'))					// greedy parameter
 				params++;								// skip the +
 			if(*params=='!')							// in case syntax is %+!1 instead of %!+1
 			{
@@ -210,11 +221,24 @@ int CMacro::Declare(STR name, STR params)
 				params++;								// skips the !
 			}
 			if(strchr("123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",*params)==NULL)		// get 1-char name
-				;										// illegal parameter name
+			{
+				g_Log.Error("Illegal parameter name",ERR_MISCODE);
+				params++;								// skip it
+				continue;								// next one (assuming nothing else is provided)
+			}
 			p=*params-0x30;								// convert to number
 			if(p>9)p-=7;								// for A-Z
 			params++;									// skip the name
 			m_Order[j++]=p;								// passed in numerical order
+			if(greedy)									// greedy parameter
+			{
+				m_Greedy=p;								// remember it
+				m_GreedySep=',';						// by default
+				m_MaxPar=99;							// set no maximum
+			}
+			else if(m_MaxPar<99)						// greedy not encountered yet
+				m_MaxPar++;								// count total params
+			if(req) m_MinPar++;							// count required params
 
 			if(*params=='=')							// default provided
 			{
@@ -244,7 +268,7 @@ int CMacro::Declare(STR name, STR params)
 				params++;								// skip the initial quote mark
 				temp=strchr(params,quote);				// find next end of quoted string
 				if(temp==NULL)
-					;									// illegal delimiter in default param
+					g_Log.Error("End delimiter not found in default parameter string",ERR_ENDLINE);
 				*temp=0;								// insert end mark
 				m_Default[p]=_strdup(params);			// grab default
 				params=temp+1;							// skips the default
@@ -260,13 +284,14 @@ int CMacro::Declare(STR name, STR params)
 			*temp=0;									// insert end mark
 			m_Sep[p]=_strdup(params);					// grab separator
 			params=temp+1;								// skip separator and former % mark			
-		}
+		} // while
+		if(j<36) m_Order[j]=0;							// end mark
 	}
-
 			// declared  by number
 	
 	else if((strchr("0123456789",*params))||(strchr("0123456789",params[1])))	// declared number of parameters
 	{
+		m_Type=1;
 		if(strchr("0123456789",*params)==NULL)			// first char is not a digit
 		{
 			sep=*params;								// make it the separator
@@ -287,6 +312,9 @@ int CMacro::Declare(STR name, STR params)
 		else
 			max=min;									// no optional parametes
 
+		m_MinPar=min;									// remember for invocation
+		m_MaxPar=max;
+
 		for(i=0;i<max;i++)								// use same separator for all
 		{
 			if(m_Sep[i]) free(m_Sep[i]);
@@ -294,7 +322,12 @@ int CMacro::Declare(STR name, STR params)
 		}
 
 		if(greedy=(strchr(params,'+')!=NULL))			// last param is greedy
+		{
+			m_Greedy=max;								// remember it
+			m_GreedySep=sep;							// use current separator
+			m_MaxPar=99;
 			params++;									// skip + sign
+		}
 
 		while(strchr(" \t",*params)&&(*params)) params++;			// skip tabs and spaces
 
@@ -364,9 +397,12 @@ int CMacro::Declare(STR name, STR params)
 					g_Log.Error("No matching delimiter in default parameter list",ERR_MISCODE);
 					break;
 				}
-			}											// end optional param loop
-		}												// end default list											
-	}													// end declaration by number
+			} // end optional param loop
+		} // end default list											
+		if(max<36) m_Order[max+1]=0;					// end-of-list mark
+	} // end declaration by number
+	else
+		m_Order[1]=0;									// no params
 
 	return 0;
 }
@@ -406,11 +442,15 @@ int CMacro::Invoke(STR label, STR params)
 			n++;										// count it
 			params=ptr+strlen(m_Sep[i]);				// skip to next param
 		}
-		else
+		else											// no more separators
 		{
 			m_Param[i]=_strdup(params);					// copy to end of line
 			n++;
 			break;
+		}
+		if(n>m_MaxPar)
+		{
+			g_Log.Error("Too many macro parameters",ERR_WARNING);
 		}
 	}
 
@@ -436,7 +476,7 @@ int CMacro::Invoke(STR label, STR params)
 				return 1;								// abort with error
 			}
 			else if(m_Default[i])
-				m_Param[i]=_strdup(m_Default[i]);
+				m_Param[i]=_strdup(m_Default[i]);		// assign default
 		}
 	}
 
@@ -465,7 +505,7 @@ void CMacro::SetParam(char name, STR content)
 //--------------------------------------------------------
 // Get pointer to macro parameter 
 //--------------------------------------------------------
-STR CMacro::GetParam(char name)
+STR CMacro::GetParam(char name, int what)
 {
 	int i;
 
@@ -473,9 +513,17 @@ STR CMacro::GetParam(char name)
 	if(i>9) i-=7;										// if A-Z
 	if((i<0)||(i>35)) return NULL;						// ignore illegal names
 
-	return m_Param[i];									// return ptr
+	switch(what)
+	{
+	case 0:
+		return m_Param[i];								// return invoked parameter
+	case 1:
+		return m_Default[i];							// return default
+	case 2:
+		return m_Sep[i];								// return separator
+	}
+	return NULL;
 }
-
 
 //--------------------------------------------------------
 // Macro expansion: fetch one line at a time
@@ -566,6 +614,141 @@ STR CMacro::AppendLine(CSTR line)
 	return m_Body;										// in case allocation failed: return NULL
 }
 
+
+//--------------------------------------------------------
+// Provide info on a macro
+//--------------------------------------------------------
+int CMacro::GetInfo(int what)
+{
+	int i,len,tot=0;
+
+	if(what==-1)												// number of lines
+	{
+		if(!m_Body) return 0;									// empty
+		len=strlen(m_Body);
+		for(i=0;i<len;i++)
+		{
+			if(m_Body[i]=='\n') tot++;							// count end-of-line marks
+		}
+		return tot;
+	}
+	else if(what<36)											// parameter order
+	{
+		if(m_Order[what]>9)
+			return (int)m_Order[what]+0x37;						// A-Z
+		else if(m_Order[what])
+			return (int)m_Order[what]+0x30;						// 1-9
+		else
+			return 0;											// 0x00 means no more params
+	}
+	return 0;													// error
+}
+
+//--------------------------------------------------------
+// Rotate macro paramters
+//--------------------------------------------------------
+int CMacro::Rotate(int n, STR separator)
+{
+	int left[]={0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35};
+	int first,i,j,max;
+	STR sep=",";
+	STR temp;
+	STR ptr;
+	STR s;
+
+	if(n<0) max=-n;													// rotate right
+	else max=n;														// rotate left
+
+	if(m_Greedy)													// there's a greedy param to expand
+	{
+		first=m_Greedy;												// start from it
+		if(separator)
+			sep=separator;											// separator provided by user
+		else
+			sep[0]=m_GreedySep;										// use macro separator
+		if(max==0)													// no rotation, just pop out greedy param
+		{
+			max=1;													// force 1 iteration
+			temp=m_Param[m_Greedy];									// for later
+		}
+	}
+	else first=1;													// otherwise simple rotation
+
+	for(j=0;j<max;j++)												// shift one by one
+	{
+		if(n>0)														// rotate left
+		{
+			temp=m_Param[left[first]];								// remember first ptr
+			for(i=first;i<first+34;i++)
+				m_Param[left[i]]=m_Param[left[i+1]];				// replace each ptr with next ptr (i.e. shift left)
+			m_Param[left[i]]=temp;									// last one = remembered ptr
+		}
+		else if(n<0)												// rotate right
+		{
+			temp=m_Param[left[first+34]];							// remember first ptr
+			for(i=first+34;i>first;i--)
+				m_Param[left[i]]=m_Param[left[i-1]];				// replace each ptr with previous ptr (i.e. shift right)
+			m_Param[left[i]]=temp;									// last one = remembered ptr
+			temp=m_Param[left[i+1]];								// in case greedy param
+		}
+		if(m_Greedy)												// there is a greedy parameter: extract one value from it
+		{
+			ptr=strstr(temp,sep);									// find next separator in greedy paramter 
+			if(ptr)													// found
+			{
+				s=_strcatap("",temp,ptr);							// extract value up to separator
+				ptr=strdup(ptr+strlen(sep));						// remainder string
+			}
+			else													// last param
+			{
+				s=strdup(temp);										// extract all
+				ptr=NULL;											// no more
+			}
+			if(m_Param[m_Greedy]) free(m_Param[m_Greedy]);	
+			m_Param[m_Greedy]=ptr;									// replace greedy parameter
+			if(n>=0)
+			{
+				if(m_Param[left[m_Greedy-1]]) free(m_Param[left[m_Greedy-1]]);
+				m_Param[left[m_Greedy-1]]=s;						// install extracted value
+			}
+			else													// ditto for right shifts
+			{
+				if(m_Param[left[m_Greedy+1]]) free(m_Param[left[m_Greedy+1]]);
+				m_Param[left[m_Greedy+1]]=s;
+			}
+		}
+	}
+	return 0;
+}
+
+//--------------------------------------------------------
+// Concatenates string up to ptr, allocating new space
+//--------------------------------------------------------
+char* CMacro::_strcatap(CSTR str1, CSTR str2, CSTR str3)
+{
+	STR str;
+	int len;
+
+	if(str2)
+		len=strlen(str2);								// length to append
+	if(str3)
+		len=min(str3-str2,len);							// cut to maximum
+	if(str1)
+		len+=strlen(str1);								// size of first string
+	
+	str=(char *)malloc(len+1);							// allocate big enough buffer
+	if (str==NULL) return NULL;							// allocation error
+	
+	str[0]=0;											// empty buffer
+	if(str1) 
+		strcat(str,str1);								// concatenate both strings
+	if(str2&&str3) 
+		strncat(str,str2,str3-str2);					// upto pointer
+	else if(str2) 
+		strcat(str,str2);								// in case no pointer
+
+	return str;											// return new copy
+}
 
 ///////////////////////////////////////////////////////////
 // CCalltype class
@@ -684,5 +867,4 @@ CMacro* CCalltype::Find(STR name, int type)
 	}
 	return NULL;
 }
-
 

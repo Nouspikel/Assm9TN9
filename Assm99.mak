@@ -31,8 +31,8 @@ NULL=nul
 ################################################################################
 # Begin Project
 # PROP Target_Last_Scanned "Assm99 - Win32 Debug"
-RSC=rc.exe
 CPP=cl.exe
+RSC=rc.exe
 
 !IF  "$(CFG)" == "Assm99 - Win32 Release"
 
@@ -487,8 +487,16 @@ DEP_CPP_CLASS=\
 
 SOURCE=.\Listfile.cpp
 DEP_CPP_LISTF=\
+	".\Class.h"\
 	".\Defines.h"\
+	".\Labels.h"\
 	".\Listfile.h"\
+	".\Logfile.h"\
+	".\Macros.h"\
+	".\Parser.h"\
+	".\Source.h"\
+	".\Symbols.h"\
+	".\Trees.h"\
 	
 
 "$(INTDIR)\Listfile.obj" : $(SOURCE) $(DEP_CPP_LISTF) "$(INTDIR)"

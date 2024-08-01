@@ -182,6 +182,7 @@ CProc::CProc(STR name, int mode, CSegment* pSegment)
 	m_pParams=NULL;
 	m_pRetval=NULL;
 	m_pSegment=pSegment;
+	m_Address=m_Offset=0;
 }	
 
 
@@ -695,3 +696,11 @@ CLabel* CChain::Find(STR name, CChain* Ptr)
 	else return Ptr->Find(name);
 }
 
+//--------------------------------------------------------
+// Return chain length
+//--------------------------------------------------------
+int CChain::Length(int i)
+{
+	if(m_pNext) return m_pNext->Length(i+1);
+	else return i+1;
+}

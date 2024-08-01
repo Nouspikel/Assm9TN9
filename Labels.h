@@ -15,6 +15,7 @@ public:
 class CChain
 {
 public:
+	int Length(int i=0);
 	void Remove(STR Name, CChain** ppParent, int Purge=0, int Nb=0);
 	CChain();									// default constructor
 	CChain(CChain* pLab);						// copy constructor
@@ -119,6 +120,7 @@ public:
 	int m_Address;			// code address (for member procs)
 	int m_Offset;			// offset in object data space (for member procs)
 };
+
 
 class CClass: public CLabel
 {

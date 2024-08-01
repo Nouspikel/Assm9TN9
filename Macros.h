@@ -17,6 +17,11 @@ protected:
 	STR m_Line;							// next body line to return with NextLine()
 	STR m_Label;						// label used upon invocation, to be expanded with first line
 public:
+	int m_Type;							// parameter type 0=no params, 1=numeric 2=named
+	int m_Greedy;						// greedy parameter index (0 if none)
+	char m_GreedySep;					// separator for greedy parameter					
+	int m_MaxPar;						// total number of parameters declared
+	int m_MinPar;						// number of mandatory parameters
 	int m_Invocations;					// invocation counter
 	STR m_Name;							// macro name
 	int m_LineNb;						// line counter
@@ -31,7 +36,10 @@ public:
 	STR NextLine();						// expand one body line
 	void Reset(int what);				// empty body, reset params
 	void SetParam(char name, STR content);	// programatically set a parameter
-	STR GetParam(char name);			// programatically retrieve a parameter
+	STR GetParam(char name, int what=0);	// programatically retrieve a parameter
+	int GetInfo(int what);				// get various info on the macro
+	STR _strcatap(CSTR str1, CSTR str2, CSTR str3); // helper for string manipulation
+	int Rotate(int n, STR separator);	// rotate macro parameters
 };
 
 class CCalltype

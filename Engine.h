@@ -68,6 +68,7 @@ public:
 	int Ref(STR label, STR cmd, STR* pLine);
 	int Retval(STR label, STR cmd, STR* pLine);
 	int Rorg(STR label, STR cmd, STR* pLine);
+	int Rotate(STR label, STR cmd, STR* pLine);
 	int SegEnd(STR label, STR cmd, STR* pLine);
 	int Segment(STR label, STR cmd, STR* pLine);
 	int Size(STR label, STR cmd, STR* pLine);

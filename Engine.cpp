@@ -39,12 +39,12 @@ CEngine::CEngine()
 	STR Commands[]={"ALIAS","ALIGN","ALLOW","AORG","CALLDEF","CALLER","CEND","CLASS","CLONE","CONST","COPY","CSEG","CTE","DEF","DELETE","DEMAND","DEND","DSEG",
 		"ELIF","ELSE","ELSEIF","END","ENDC","ENDIF","ENDM","ENDN","ENDP","ENDT","ENUM","EPILOG","EQU","EVEN","FINAL","FLAGS","FOR","FORBID","FORWARD","FRIEND","GLOBAL","IF","IMPLEMENTS",
 		"INCLUDE","INTERFACE","LOCAL","LOOP","MACRO","MOVE","MUTABLE","NAMESPACE","NEW","NEXT","OPTIONS","PARAMS","PEND","PRAGMA","PRIVATE","PROC","PROCW","PROLOG","PROTECTED","PSEG","PUBLIC","PUTRETVAL",
-		"REF","REPEAT","REQU","RETVAL","RORG","SIZE","SREF","STATIC","STRUCT","TYPEDEF","UNION","UNTIL","USES","USING","VALID","VAR","WHILE"};
+		"REF","REPEAT","REQU","RETVAL","RORG","ROTATE","SIZE","SREF","STATIC","STRUCT","TYPEDEF","UNION","UNTIL","USES","USING","VALID","VAR","WHILE"};
 
 	PFCT Values[]={Alias,Align,Allow,Aorg,CallDef,Macro,SegEnd,Class,Clone,VarCte,Include,Segment,VarCte,Def,DeleteObject,Demand,SegEnd,Segment,
 		EndBlock,EndBlock,EndBlock,EndBlock,EndClass,EndBlock,EndBlock,EndNamespace,EndProc,EndType,Enum,Macro,Equate,Even,VarCte,Enum,Ifs,Forbid,Forward,Friend,VarCte,Ifs,Implements,
 		Include,Class,VarCte,EndBlock,Macro,Move,VarCte,Namespace,NewObject,EndBlock,0,Params,SegEnd,Pragma,VarCte,Proc,Proc,Macro,VarCte,Segment,VarCte,PutRetval,
-		Ref,Macro,Equate,Retval,Rorg,Size,Ref,VarCte,Struct,Typdef,Struct,Ifs,Uses,Using,Valid,VarCte,Ifs}; 
+		Ref,Macro,Equate,Retval,Rorg,Rotate,Size,Ref,VarCte,Struct,Typdef,Struct,Ifs,Uses,Using,Valid,VarCte,Ifs}; // !!! Increase number below !!!
 
 	m_pTypedef=NULL;												// init member variables
 	m_pMacrobody=NULL;
@@ -61,7 +61,7 @@ CEngine::CEngine()
 	m_Recursivity=10;
 	m_MaxLoops=100;
 
-	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,79);	// preset tree with legal commands  INCREASE THIS NUMBER WHEN ADDING COMMANDS
+	m_Commands.create_balanced((STR*)&Commands,(PTR*)&Values,0,80);	// preset tree with legal commands  !!! INCREASE THIS NUMBER WHEN ADDING COMMANDS !!!
 
 	STR Macnames[]={"GETRETVAL","IMMEDATA","PASSPARAMS","PUTRETVAL"};
 	CMacro* Macptrs[]={&m_GetRetval,&m_ImmedData,&m_PassParams,&m_PutRetval};
@@ -657,23 +657,23 @@ int CEngine::Include(STR label, STR cmd, STR* pLine)
 	STR delimiter = ".";
 	STR old;
 
-	FindSeps(pLine,"\"'");			// find delimiter
-	delimiter[0]=**pLine;				// memorize it
-	old=++(*pLine);					// skip it
-	FindSeps(pLine,delimiter);			// find the next one
+	FindSeps(pLine,"\"'");									// find delimiter
+	delimiter[0]=**pLine;									// memorize it
+	old=++(*pLine);											// skip it
+	FindSeps(pLine,delimiter);								// find the next one
 	**pLine=0;
 
-	if(m_Depth>=m_Recursivity)						// check nesting level
+	if(m_Depth>=m_Recursivity)								// check nesting level
 	{
 		g_Log.Error("Too many nested files",ERR_CRITICAL,1);		
 		return 1;
 	}
 
-	return Parse(NULL,old);				// parse included file
+	return Parse(NULL,old);									// parse included file
 }
 
 //--------------------------------------------------------
-// Macro declaration			MACRO
+// Macro declaration			MACRO PROLOG EPILOG CALLER REPEAT WHILE FOR
 //--------------------------------------------------------
 int CEngine::Macro(STR label, STR cmd, STR* pLine)
 {
@@ -850,6 +850,32 @@ int CEngine::Macro(STR label, STR cmd, STR* pLine)
 }
 
 //--------------------------------------------------------
+// Rotate macro parameters		ROTATE
+//--------------------------------------------------------
+int CEngine::Rotate(STR label, STR cmd, STR* pLine)
+{
+	CValue val;
+	STR sep=NULL;
+
+	if(g_Symbols.pCurMacro==NULL)
+	{
+		g_Log.Error("ROTATE is only valid within a macro",1);
+		return 1;
+	}
+	
+	val=EvalExpression(pLine,4);							// grab shift value (0=pop greedy parameter)
+
+	if(**pLine==',')										// there's more
+	{
+		(*pLine)++;											// skip the comma
+		sep=GrabString(pLine,1);							// grab quoted string
+	}
+
+	g_Symbols.pCurMacro->Rotate(val.Value,sep);				// rotate parameters, extract value from greedy param, if any.
+	return 0;					
+}
+
+//--------------------------------------------------------
 // Text alias				ALIAS
 //--------------------------------------------------------
 int CEngine::Alias(STR label, STR cmd, STR* pLine)
@@ -975,6 +1001,8 @@ int CEngine::Size(STR label, STR cmd, STR* pLine)
 		return 1;
 	}
 
+	if(g_Symbols.Pass>1) return 0;							// ignored on pass 2
+
 	val=EvalExpression(pLine,4,1);							// grab numeric value
 	if(val.Flags&VF_RELOC)
 		g_Log.Error("Relocatable value not allowed with SIZE",ERR_MISCODE,1);
@@ -998,6 +1026,7 @@ int CEngine::Align(STR label, STR cmd, STR* pLine)
 
 	if(m_pTypedef!=NULL)									// are we within a typedef ?
 	{														// yes
+		if(g_Symbols.Pass>1) return 0;						// ignored on pass 2
 		value=EvalExpression(pLine,4,1).Value;				// grab numeric value
 		if(value<=0) ;										// not allowed
 		m_pTypedef->m_Align=value;							// assign new alignment
@@ -1034,6 +1063,7 @@ int CEngine::Demand(STR label, STR cmd, STR* pLine)
 
 	if(!m_pTypedef)											// are we within a typedef ?
 		g_Log.Error("DEMAND is only valid within a TYPEDEF",ERR_WARNING,1);
+	if(g_Symbols.Pass>1) return 0;							// ignored on pass 2
 
 	m_CurrFlags=m_pTypedef->m_Demand;						// save previous value
 
@@ -1057,6 +1087,7 @@ int CEngine::Forbid(STR label, STR cmd, STR* pLine)
 
 	if(!m_pTypedef)											// are we within a typedef ?
 		g_Log.Error("FORBID is only valid within a TYPEDEF",ERR_WARNING,1);
+	if(g_Symbols.Pass>1) return 0;							// ignored on pass 2
 
 	m_CurrFlags=m_pTypedef->m_Forbid;						// save previous value 
 	
@@ -1081,6 +1112,7 @@ int CEngine::Allow(STR label, STR cmd, STR* pLine)
 
 	if(!m_pTypedef)											// are we within a typedef ?
 		g_Log.Error("ALLOW is only valid within a TYPEDEF",ERR_WARNING,1);
+	if(g_Symbols.Pass>1) return 0;							// ignored on pass 2
 
 	m_CurrFlags=m_pTypedef->m_Allow;						// save previous value 
 	
@@ -1105,6 +1137,7 @@ int CEngine::Valid(STR label, STR cmd, STR* pLine)
 
 	if(!m_pTypedef)											// are we within a typedef ?
 		g_Log.Error("VALID is only valid within a TYPEDEF",ERR_WARNING,1);
+	if(g_Symbols.Pass>1) return 0;							// ignored on pass 2
 
 	m_pTypedef->m_Min=0;									// set default values
 	m_pTypedef->m_Max=0xFFFF;
@@ -1746,7 +1779,7 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 			else pProc->m_Flags|=LF_PUBLIC;					// public by default
 			if(m_CmdFlags&CF_LOCAL1) pProc->m_Flags|=LF_LOCAL;	// set scope flags
 			else if((m_CmdFlags&CF_LOCAL)&&(!(m_CmdFlags&CF_GLOBAL1))) pProc->m_Flags|=LF_LOCAL;
-			g_Symbols.pCurClass->m_pMembers=CChain::Add(pProc,g_Symbols.pCurClass->m_pMemberProcs,1);	// add as a new member
+			g_Symbols.pCurClass->m_pMemberProcs=CChain::Add(pProc,g_Symbols.pCurClass->m_pMemberProcs,1);	// add as a new member
 			procname=g_Symbols.ScopeLabel(label,0x01);		// decorate with class name
 			g_Symbols.Labels.insert(procname,(PTR)pProc);	// register as name:class label
 		}
@@ -1857,7 +1890,7 @@ int CEngine::Proc(STR label, STR cmd, STR* pLine)
 			pProc=(CProc*)CChain::Find(label,g_Symbols.pCurClass->m_pMemberProcs);		// see if it's a member
 			if(!pProc)										// label should not exist
 			{
-				g_Log.Error("Member proc not found on pass 2",ERR_CRITICAL,1);	// should never happen
+				g_Log.Error("Member proc not found on pass 2",ERR_CRITICAL);	// should never happen
 				return 1;
 			}
 			g_Symbols.pCurClass->m_Size+=4;					// make room in class data space
@@ -1955,6 +1988,8 @@ int CEngine::EndProc(STR label, STR cmd, STR* pLine)
 			} // end of chain of names
 		} // end of chain of chains
 	}
+
+	Even(NULL,NULL,NULL);									// in case data is uneven
 
 	if(g_Symbols.pCurClass);								// member procs already done
 	else if(g_Symbols.pCurSeg&&(g_Symbols.pCurSeg->m_Flags&SF_LOCAL))		// non-member: set local flag according to segment
@@ -2648,6 +2683,7 @@ int CEngine::Pragma(STR label, STR cmd, STR* pLine)
 	STR	directive;
 	CValue val,val2,val3,val4;
 	STR s1;
+	STR name;
 	int i,j,padrec=-1,padchar=-1,addcr=-1,tagF=-1,numbered=-1,reclen=-1,comp=-1;
 	char endline[]="01234567890123456789";
 
@@ -2688,7 +2724,6 @@ int CEngine::Pragma(STR label, STR cmd, STR* pLine)
 		s1=GrabString(pLine,1);								// grab quoted string
 		if(s1[0]!=0)
 			g_Log.m_Ignored.Add(s1,1);
-		free(s1);
 	}
 
 	// Prevent initialization (e.g. to do it from a file)
@@ -2822,7 +2857,7 @@ int CEngine::Pragma(STR label, STR cmd, STR* pLine)
 
 	else if(strcmp(directive,"LIST")==0)
 	{
-		s1=GrabLabel(pLine);
+		s1=GrabLabel(pLine);								// grab option
 		while(s1&&s1[0])
 		{
 			if(**pLine!='(')
@@ -2983,6 +3018,39 @@ int CEngine::Pragma(STR label, STR cmd, STR* pLine)
 			free(s1);
 			s1=GrabLabel(pLine);							// get next option, if any
 		}
+	}
+
+	// Output a table
+
+	else if(strcmp(directive,"TABLE")==0)
+	{
+		name=GrabLabel(pLine);								// grab table name
+		if(strcmp(name,"SYMBOLS")==0)
+			g_List.SymbolTable(pLine,0);
+		else if(strcmp(name,"CLASSES")==0)
+			g_List.ClassTable(pLine);
+		else if(strcmp(name,"MACROS")==0)
+			g_List.MacroTable(pLine,0);
+		else if(strcmp(name,"PROCS")==0)
+			g_List.ProcTable(pLine,0);
+		else if(strcmp(name,"SEGMENTS")==0)
+			g_List.SegmentTable(pLine);
+		else if((strcmp(name,"TYPES")==0)||(strcmp(name,"DATATYPES")==0))
+			g_List.TypeTable(pLine);
+		else if(strcmp(name,"CALLTYPES")==0)
+			g_List.CalltypeTable(pLine);
+		else if(strcmp(name,"ALIASES")==0)
+			g_List.AliasTable(pLine);
+	}
+	else if(strcmp(directive,"SUBTABLE")==0)
+	{
+		name=GrabLabel(pLine);								// grab table name
+		if((strcmp(name,"MEMBERS")==0)||(strcmp(name,"PARAMS")==0)||(strcmp(name,"OBJECTS")==0))
+			g_List.SymbolTable(pLine,1);
+		else if((strcmp(name,"MACROS")==0)||(strcmp(name,"PROLOGS")==0)||(strcmp(name,"CALLERS")==0)||(strcmp(name,"EPILOGS")==0))
+			g_List.MacroTable(pLine,1);
+		else if((strcmp(name,"PROCS")==0)||(strcmp(name,"FRIENDS")==0))
+			g_List.ProcTable(pLine,2);
 	}
 
 	// Catch illegal directives
@@ -4336,7 +4404,7 @@ int CEngine::Class(STR label, STR cmd, STR* pLine)
 
 	if(isinterface)											// class is an interface
 	{
-		pClass->m_Flags=LF_INTERFACE|LF_ABSTRACT;			// set flags 
+		pClass->m_Flags=LF_CLASS|LF_INTERFACE|LF_ABSTRACT;	// set flags 
 		pClass->m_pBaseClass=NULL;							// no base class
 		pClass->m_pImplements=NULL;							// no interface implemented
 		m_CmdFlags=(m_CmdFlags&~CF_VAR)|CF_CTE|CF_PUBLIC;	// command flags: set CTE and PUBLIC by default
@@ -7086,9 +7154,12 @@ int CEngine::GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabe
 // TODO: check data type in InitData()
 // TODO: data labels. Check value at pass 2 won't work for stacked variables.
 
+// TODO: optional param in one list but not another: flag set anyway ???
+// TODO: check that init array of object in segment does not always init first object
+
 // TODO: MOVE accept arrays, structures, whole objects, absolute addreses. Nested members for objects and structures (create name while parsing?).
 
-// TODO: PRAGMA TABLE labels (members), classes (members, procs, friends, implements), macros (params), procs (params,uses), segments (ojects to init), types (members), calltypes (macros), aliases
+// TODO: PRAGMA TABLE default values if no field specified (same as for symbol table)
 
 // TODO: rearrange label flags so user can have private flags in call type (or add user-defined flag word?)
 // TODO: Calltype flags: NEAR/FAR, GLOBAL/MEMBER/STATIC, VIRTUAL/FINAL, ADDRESS/REG/REGINC/INDEXED/OFFSET/INDIRECT/OBJECT/PTR, # of arguments?

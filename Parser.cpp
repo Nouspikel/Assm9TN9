@@ -76,6 +76,7 @@ STR CParser::GrabString(STR* pLine,int quoted)
 	if(quoted)
 	{
 		FindSeps(pLine,"\"'`");								// find a delimiter
+		if(**pLine==0) return NULL;							// not found
 		delimiter[0]=**pLine;								// memorize it
 		old=++(*pLine);										// skip it
 	}
