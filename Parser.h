@@ -10,7 +10,7 @@ public:
 	STR GrabLabel(STR* pLine, STR extra=NULL, int noempty=0);
 	STR GrabString(STR* pLine, int quoted=1);
 	CValue EvalTerm(STR* pLine, int digits);
-	CValue EvalExpression(STR* pLine, int digits, int level=99);
+	CValue EvalExpression(STR* pLine, int digits=4, int level=99);
 	
 	long GetBinary(STR* pLine);
 	STR _strndup(CSTR str, int n);

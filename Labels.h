@@ -81,12 +81,13 @@ public:
 	CType* Create(CType* pSource);	// copy from another type
 	int Validate(int val);	// check if value is valid for this type
 	int Compat(CType* pType);	// check if type is compatible with another
+	int Compat(int LabFlags, int LabSize=0, int Ignore=0);	// check if type is compatible with  label flags
 };
 
 class CLabel
 {
 public:
-	int Compat(CLabel* pLab);
+	int Compat(CLabel* pLab, int checksize=1);	// check type compatibility
 	STR m_Name;				// label name
 	int m_Value;			// value
 	CType* m_pType;			// ptr to type

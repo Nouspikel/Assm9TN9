@@ -348,7 +348,7 @@ CValue CTMS9900::GetGlobal(STR* pLine, int writing)
 	}
 	return val;	
 }
-	
+/*	
 //--------------------------------------------------------
 // Resolve text when number is expected: alias, label, etc.
 //--------------------------------------------------------
@@ -381,10 +381,15 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 		}
 		else												// $ alone
 		{
-			val.Value=g_Symbols.pCurSeg->m_PC;				// $ alone means current counter
-			val.Flags=(g_Symbols.pCurSeg->m_Number&VF_SEGMASK);	// segment it belongs to
+			if(!g_Symbols.pCurTypedef)	
+			{
+				val.Value=g_Symbols.pCurSeg->m_PC;			// $ alone means current 
+				val.Flags=(g_Symbols.pCurSeg->m_Number&VF_SEGMASK);	// segment it belongs to
+			}
+			else
+				val.Value=g_Symbols.CurFlags;				// but inside Typedef it means current flags
 			return val;
-		}
+		}													// parse other $ names as labels or aliases
 	}
 	else
 	{
@@ -504,10 +509,13 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 
 		// name.member syntax
 
-		if(**pLine=='.')									// member syntax
+		if((**pLine=='.')||((**pLine=='-')&&((*pLine)[1]=='>'))) // member syntax
 		{
 			i=-1;											// reset dimension counter
-			(*pLine)++;										// skip the dot
+			if(**pLine=='.')
+				(*pLine)++;									// skip the dot
+			else
+				(*pLine)+=2;								// skip the ->
 			member=GrabLabel(pLine);
 			if(member[0]=='$')								// special syntax
 			{
@@ -572,7 +580,7 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 				return val;
 			} // .$xxx metadata
 
-			// class member
+			// name.subname notation
 
 			if(pLabel->m_pClass&&(pLabel->m_pClass->m_pMembers))	// object
 			{
@@ -604,4 +612,4 @@ CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with Res
 		break;												// done with complex notation
 	} // for (complex)
 	return val;
-}
+}*/

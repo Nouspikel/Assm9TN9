@@ -30,6 +30,7 @@ CSymbols::CSymbols()
     pCurSeg=NULL;
     pCurProc=NULL;
 	pCurMacro=NULL;
+	pCurTypedef=NULL;
 	m_pLastRef=NULL;
 	pSource=NULL;
 	CurNamespace=NULL;
@@ -38,6 +39,7 @@ CSymbols::CSymbols()
 	m_LastAnon=1;
 	Pass=1;
 	isLocal=0;
+	CurFlags=0;
 }
 
 //--------------------------------------------------------
@@ -93,9 +95,9 @@ void CSymbols::IsInit()
 
 	// Create default data types
 	CType* pType;
-	pType=new CType("DATA",2,2);
+	pType=new CType("DATA",2,2,0,0,0xFFFF);
 	Types.insert(pType->m_Name,(PTR)pType);
-	pType=new CType("BYTE",1,1);
+	pType=new CType("BYTE",1,1,0,0,0xFFFF);
 	Types.insert(pType->m_Name,(PTR)pType);
 	pType=new CType("TEXT",0,1,TF_TEXT,TF_NUM);
 	Types.insert(pType->m_Name,(PTR)pType);

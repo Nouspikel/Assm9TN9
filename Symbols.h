@@ -7,6 +7,7 @@
 class CSymbols
 {
 public:
+	int CurFlags;
 	CClass* FindClass(STR Name, STR Innerclass=NULL);
 	int Pass;				// pass number
 	int SegNb;				// next segment number
@@ -24,6 +25,7 @@ public:
     CProc* pCurProc;		// current procedure
 	CClass* pCurClass;		// current class
 	CMacro* pCurMacro;		// current macro
+	CType* pCurTypedef;		// current typedef
 	STR	CurNamespace;		// current namespace
 	CChain* pUsing;			// chain of namespaces being used
 	STR CurLine;			// buffer for current line

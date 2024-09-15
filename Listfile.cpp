@@ -40,6 +40,7 @@ CListfile::CListfile()
 	m_SourceLine=NULL;
 	m_CodeLine=NULL;
 	m_AddressLine=NULL;
+	m_DataddrLine=NULL;
 	m_SourceMax=999;
 	m_SourceSize=72;
 	m_SourceMargin=0;
@@ -67,6 +68,7 @@ CListfile::CListfile(char* filename)
 	m_SourceLine=NULL;
 	m_CodeLine=NULL;
 	m_AddressLine=NULL;
+	m_DataddrLine=NULL;
 	m_SourceMax=999;
 	m_SourceSize=80;
 	m_SourceMargin=0;
@@ -118,14 +120,20 @@ int CListfile::Open(char* filename,int append)
 void CListfile::Output()
 {
 	STR	ptr;
-	int tot,size=0,old=0,i;
+	int tot,size=0,old=0,i,CRdone=0;
 
 	if((!m_File)||(!m_File.is_open()))return;			// no file
 	if((m_CodeLine==NULL)&&(m_SourceLine==NULL)) return;	// nothing to output
 
-	if(m_AddressLine&&m_ShowAddress)					// output address
+	if(m_Indata)
 	{
-		m_File.write(m_AddressLine,(int)strlen(m_AddressLine));	// output address field
+		if(m_DataddrLine&&m_ShowAddress)					// output address
+			m_File.write(m_DataddrLine,(int)strlen(m_DataddrLine));	// output address field
+	}
+	else
+	{
+		if(m_AddressLine&&m_ShowAddress)					// output address
+			m_File.write(m_AddressLine,(int)strlen(m_AddressLine));	// output address field
 	}
 
 	if(m_ShowCode)										// output hexadecimal code
@@ -172,6 +180,7 @@ void CListfile::Output()
 	if(m_SourceLine&&m_ShowSource)						// output source line
 	{
 		old=(int)strlen(m_SourceLine);
+		CRdone=(m_SourceLine[old-1]=='\n');				// in case line ends with \n (as inside macros) 
 		for(ptr=m_SourceLine,tot=min(m_SourceMax,old);tot>0;)
 		{
 			size=min((int)strlen(ptr),m_SourceSize);	// what's allowed on one line
@@ -195,7 +204,7 @@ void CListfile::Output()
 			m_File.put(' ');							// pad rest of line with spaces
 		}
 	}
-	m_File.put('\n');									// end of line
+	if(!CRdone) m_File.put('\n');						// end of line
 }
 
 //--------------------------------------------------------
@@ -220,7 +229,7 @@ void CListfile::SourceLine(STR line, int pass, STR macro)
 //--------------------------------------------------------
 // Memorize code word in text form
 //--------------------------------------------------------
-void CListfile::CodeWord(int value, char tag)
+void CListfile::CodeWord(int value, char tag, int indata)
 {
 	char buffer[10];
 
@@ -229,53 +238,65 @@ void CListfile::CodeWord(int value, char tag)
 	else
 		sprintf(buffer,"%04X%c",value,m_Sep2);			// generate hex string without tag
 	m_CodeLine=_strcata(m_CodeLine,buffer,1);			// append to current
+
+	m_Indata=indata;									// remember for address output
 }
 
 //--------------------------------------------------------
 // Memorize address in text form (segment:offset)
 //--------------------------------------------------------
-void CListfile::Address(int offset, int segment)
+void CListfile::Address(int offset, int segment, int dataseg)
 {
 	char buffer[20];
+	int size=0;
 
 	switch(m_ShowSegment)
 	{
 	case 0:
 	case 1:
 		sprintf(buffer,"%04X%c",offset,m_Sep1);			// generate hex string for offset only
-		m_AddressSize=4;
+		size=4;
 		break;
 	case 2:
 	case 3:
 		if(m_Sep0)
 		{
 			sprintf(buffer,"%02X%c%04X%c",segment,m_Sep0,offset,m_Sep1);	// generate hex strings for segment (2 digits) and offset
-			m_AddressSize=7;
+			size=7;
 		}
 		else											// no segment-offset separator
 		{
 			sprintf(buffer,"%02X%04X%c",segment,offset,m_Sep1);	// generate hex strings for segment (2 digits) and offset
-			m_AddressSize=6;
+			size=6;
 		}
 		break;
 	default:
 		if(m_Sep0)
 		{
 			sprintf(buffer,"%04X%c%04X%c",segment,m_Sep0,offset,m_Sep1);	// generate hex strings for segment and offset
-			m_AddressSize=9;
+			size=9;
 		}
 		else											// no segment-offset separator
 		{
 			sprintf(buffer,"%04X%04X%c",segment,offset,m_Sep1);	// generate hex strings for segment and offset
-			m_AddressSize=8;
+			size=8;
 		}
 		break;
 	}
+	if(m_Sep1) size++;									// count separator	
 
-	if(m_AddressLine) free(m_AddressLine);				// forget previous
-	m_AddressLine=strdup(buffer);						// new version
-
-	if(m_Sep1)	m_AddressSize++;						// count separator	
+	if(dataseg)											// data segment
+	{
+		if(m_DataddrLine) free(m_DataddrLine);			// forget previous
+		m_DataddrLine=strdup(buffer);					// new version
+		m_DataddrSize=size;
+	}
+	else												// code segment
+	{
+		if(m_AddressLine) free(m_AddressLine);			// forget previous
+		m_AddressLine=strdup(buffer);					// new version
+		m_AddressSize=size;
+	}
 }
 
 /*/--------------------------------------------------------

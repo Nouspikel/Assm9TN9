@@ -21,10 +21,10 @@ public:
 	int DeclareData(STR label, STR opcode,PTR payload, STR* pLine);		// data declaration inline
 	int DeclareArray(CLabel* pLabel, STR* pLine);
 	int DeclareObject(STR label, CClass* pClass,STR* pLine);	// object inline declaration
-	int InitData(CType* pType, int grain, STR* pLine, int inarray=0, int isptr=0);		// data initialization on declaration line
+	int InitData(CType* pType, int grain, STR* pLine, int inarray=0, int isptr=0, CClass* pClass=NULL);		// data initialization on declaration line
 	int InitArray(STR* pLine, CLabel* pLabel, int ofwhat);	// array initialization on declaration line
 	int InitObject(CClass* pClass, STR* pLine, CLabel* pLabel, int arraysize=-1);		// object initialization on declaration line
-	CValue ResolveName(STR* pLine, int digits=4);			// resolve label name (override CParser)
+//	CValue ResolveName(STR* pLine, int digits=4);			// resolve label name (override CParser)
 	static void ListObjects(CAVLnode* pNode, int i);				// generate object intialization list
 
 	int m_InCalldef;										// flag: inside a calltype def
@@ -71,6 +71,7 @@ public:
 	int Rotate(STR label, STR cmd, STR* pLine);
 	int SegEnd(STR label, STR cmd, STR* pLine);
 	int Segment(STR label, STR cmd, STR* pLine);
+	int SetPar(STR label, STR cmd, STR* pLine);
 	int Size(STR label, STR cmd, STR* pLine);
 	int Struct(STR label, STR cmd, STR* pLine);
 	int Typdef(STR label, STR cmd, STR* pLine);
@@ -84,7 +85,6 @@ public:
 
 protected:
 	CSTRtree m_Commands;									// tree of valid commands (most) and ptr
-	CType* m_pTypedef;										// used within a typedef, structure or union declaration
 	CMacro* m_pMacrobody;									// used when expanding a macro
 	CLabel* m_pLabel;										// used within structure or union (not as typedef)
 	CCalltype* m_pCalltype;									// used within a calling type definition

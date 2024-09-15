@@ -6,7 +6,7 @@ protected:
 	int m_Recursivity;
 	CSTRtree m_Opcodes;
 public:
-	virtual CValue ResolveName(STR* pLine, int digits=4);
+//	virtual CValue ResolveName(STR* pLine, int digits=4);
 	CTMS9900();
 	CAVLnode* FindOpcode(STR opcode);
 	int Assemble(int value,STR* pLine);	

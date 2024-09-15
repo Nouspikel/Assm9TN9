@@ -1,175 +1,126 @@
-* Test inner classes and complex addressing
-* =========================================
-	PRAGMA LIST FILENAME("Test.lst",1) SHOW(1,1,1) ADDRESS_SEGMENT(2) ADDRESS_SEPS(:|) CODE_SIZE(15,78,999) CODE_TAG(1) CODE_SEPS( |) SOURCE_SIZE(0,60,999) SOURCE_MACRO(0)
-	CSEG	"TEST","$DATA"
-* Label table
-* -----------
-	PRAGMA TABLE SYMBOLS 
-    PRAGMA  SUBTABLE MEMBERS HEADER("*") SPACE(2,->) NAME(12, :) TYPE(12,  ) SIZE VALUE NMEMBERS DIMS(2,- ) FLAGS 
-	PRAGMA	TABLE SYMBOLS PASS(2) HEADER(1,-=) NAME(12, |) LONGNAME(16,  ) TYPE(12,  ) SIZE VALUE NMEMBERS MEMBERS  DIMS(2,- )  CLASS(12,  ) SEGMENT(12,  ) FLAGS 
+* Test MOVE instruction
+* =====================
 
-* Procedure table
-* ---------------
-	PRAGMA TABLE PROCS
-	PRAGMA	SUBTABLE PARAMS HEADER("*") SPACE(1,->) NAME TYPE VALUE SIZE FLAGS
-	PRAGMA	TABLE PROCS PASS(2) HEADER(1,-=) NAME(12, |) LONGNAME WR SIZE VALUE ADDR OFFSET CLASS(12,  ) SEGMENT(12,  ) CODESEG(12,  ) FLAGS(8,  ) USES(4,  ) NPARAMS PARAMS
+LF_STACKRT EQU 4
+LF_STACKVAR EQU 8
+LF_VIRTUAL EQU 256
+LF_MEMBER EQU >1000
+LF_BL EQU 1
+LF_BLWP EQU 2
+CT_SYMBOLIC EQU 0
+CT_INDIRECT EQU 1
+CT_OBJECT EQU 2
+CT_PTR EQU 3
+CT_REGISTER EQU 4
+CT_REGPTR EQU 5
 
-* Class table
-* -----------
-	PRAGMA	TABLE CLASSES
-    PRAGMA  SUBTABLE MEMBERS HEADER("*") SPACE(2,->) NAME(12, :) TYPE(12,  ) SIZE VALUE NMEMBERS DIMS(2,- ) FLAGS 
-	PRAGMA	SUBTABLE PROCS PASS(2) HEADER("*") SPACE(1) NAME(12, |) LONGNAME WR SIZE VALUE ADDR OFFSET CLASS(12,  ) SEGMENT(12,  ) CODESEG(12,  ) FLAGS(8,  ) USES(4,  ) NPARAMS PARAMS
-	PRAGMA  TABLE CLASSES PASS(2) HEADER(1,-=) NAME(12, |) LONGNAME(12,  ) FLAGS PARENT SEGMENT NMEMBERS NPROCS NFRIENDS NIMPLEMENTS MEMBERS PROCS FRIENDS(1, \n) IMPLEMENTS
+*OORTOR	RTWP
 
-* Segment table
-* -------------
-	PRAGMA	TABLE SEGMENTS
-	PRAGMA	SUBTABLE OBJECTS HEADER("*") SPACE(10, >) NAME CLASS SIZE VALUE FLAGS
-	PRAGMA  TABLE SEGMENTS PASS(2) HEADER(1,-=) NAME(10, |) NUMBER TYPE SIZE FLAGS DSEG NOBJECTS OBJECTS
+SAVR9 EQU 0
 
-* Data type table
-* ---------------
-	PRAGMA	TABLE TYPES
-    PRAGMA  SUBTABLE MEMBERS HEADER("*") SPACE(1,->) NAME(10, :) TYPE(12,  ) SIZE VALUE NMEMBERS DIMS(2,- ) FLAGS 
-	PRAGMA	TABLE TYPES PASS(2) HEADER(1,-=) NAME(12, |) SIZE ALIGN DEMAND FORBID ALLOW DIMS(2,- ) MIN MAX STEP NMEMBERS MEMBERS
+		CSEG	"TEST","$DATA"
 
-* Call type table
-* ---------------
-	PRAGMA	TABLE CALLTYPES
-	PRAGMA	SUBTABLE MACROS HEADER("*") SPACE(2) NAME(8, |) TYPE LINE NLINES 
-	PRAGMA	TABLE CALLTYPES PASS(2) HEADER(1,-=) NAME(14, |) NCALLERS NPROLOGS NEPILOGS PROLOGS CALLERS EPILOGS
+* Typedef to test structures
+STT1	TYPEDEF	STRUCT
+M1		DATA	1,2
+M2		BYTE[2]	
+		ENDT
 
-* Alias table
-* -----------
-	PRAGMA TABLE ALIASES
-	PRAGMA TABLE ALIASES PASS(2) HEADER(1,-=) NAME(12, |) VALUE
+* Class to test member variables
+CL1		CLASS
+MB1		DATA[3]
+MB2		STT1	
+MB3		CL1*
+RTOR	PROC
+		PARAMS DEST
+		B	*11
+DEST	CL1*
+		ENDP
+		ENDC
 
-* Start point
-* -----------
-	LI		R1,>1111	start mark
+* Typedef to test structures
+STT2	TYPEDEF	STRUCT
+M1		CL1*	OBJ1
+M2		DATA	0
+		ENDT
 
-* Typedefs
-* --------
-DT1	TYPEDEF
-	SIZE	4
-	ALIGN	2
-	DEMAND	1
-	FORBID	2
-	ALLOW	3
-	VALID	1,9,2
-	ENDT
+* Global variables
+CTE1	DATA	>1111
+		VAR:
+SAVR1	DATA	9
+SAVR2	DATA	0
+VAR1	DATA[3][2]	{1,2,3,4,5,6}
+VAR2	DATA	>3344
 
-DT2	TYPEDEF STRUCT
-DT2A	DATA 0
-DT2B	BYTE 1,2
-	ENDT
+* Structures
+ST1		STRUCT
+M1		DATA	1,2,3
+M2		BYTE	2,0
+M3		STT1	{1,{2,3}}
+M4		DATA[3]	{1,2,3}
+M5		CL1*	OBJ1
+M6		DATA*	VAR2
+		ENDT
+ST2		STT1	{1,{2}}	
+ST3		STT2	{OBJ1,1}
 
-* Macro declarations
-* ------------------
-MAC2	MACRO
-	MOV 1,1
-	MOV 2,2
-	ENDM
+* Objects, pointers and their arrays
+OBJ1	CL1	
+OBJ2	CL1[2]
+OBJ3	CL1[3]	
+PTR1	CL1*	OBJ1
+PTR2	CL1*[2]	{OBJ1,OBJ1}
+PTR3	CL1*[3]	{OBJ1,OBJ1,OBJ1}	
+PTR4	CL1[]*	OBJ2
+PPTR	CL1*	PTR1
+PTR5	DATA*	CTE1
+PPTR1	DATA*	PTR5
 
-MAC3 MACRO 2-3+ <7>
-	MOV %1,%2
-	MOV	%3,%1
-	MOV	%2,%3
-	ROTATE 0
-	ENDM
 
-MAC1 MACRO %+A->%!G
-	MOV	%A,%G
-	ENDM
+* Entire objects via replicator
+		MOVE	@OBJ2[1],@OBJ3[2]		entire object as an array member
+		MOVE	@OBJ2,@OBJ3				array of objects
+		MOVE	@ST3.M1,@ST3.M1			entire object as a structure member
+		MOVE	*PTR3,*PTR4				array of ptrs vs ptr to an array
+		MOVE	*@ST1.M5,@OBJ1			pointer is a structure member
+		MOVE	*@OBJ1.MB3,@OBJ1		entire object pointed at by a class member
 
-* Macro invocations
-* -----------------
-	MAC2
-	MAC2
-	MAC3 5,6,7,8,9
-	MAC1 6->8
+* Regular assembly addressing modes			
+		MOVE	@VAR2,R1				symbolic, register
+		MOVE	12,*1					immediate, indirect
+		MOVE	"ab",*R1+				text, incremented
+		MOVE	@VAR2+12,@VAR2(5)		symbolic+offset, symbolic indexed
+		MOVE	@VAR2+34(R2),@>A004		symbolic+offset indexed, absolute
+		MOVE	@>BCCC(R1),R3			absolute, indexed
+		MOVE	@CTE1,@VAR2				constant to variable
 
-	PRAGMA	TABLE MACROS
-	PRAGMA	TABLE MACROS HEADER(1,-=) NAME(12, |) LONGNAME(12,  ) TYPE LINE NLINES INVOKED MINPAR MAXPAR GREEDY PARAMS(1, \n)
-	
-* Class definition
-* ----------------
-CL0	INTERFACE
-PROC1	PROC
-	ENDP
-	ENDC
+* Arrays and structures
+		MOVE	@VAR1[0][0],@VAR1[2][1]	same size array element
+		MOVE	@ST1.M2,@ST1.M1			smaller into larger
+		MOVE	@ST1.M1,@ST2.M1			same size structure members
+		MOVE	@ST1.M3.M1,@ST1.M4[2]	same size, struct submember into mb array
 
-CL1	CLASS	INSIDE CL2
-M0	DATA	0
-M1	BYTE[2]	{0,0}
-	ENDC
+* Moving more than 1 word
+		MOVE(DATA)	@VAR2,@VAR1			smaller into larger
+		MOVE	@VAR1,@VAR1				same size arrays
+		MOVE	@ST1,@ST1				same size structures
+		MOVE	@VAR1,*3				larger into smaller
+		MOVE	@VAR1,*3+				should fit
 
-CL2	CLASS
-	IMPLEMENTS CL0
-	FRIEND PROC2
-M2	DATA	0
-M3	CL1
-M4	STATIC DATA >8888
+* Member variables
+		MOVE	@OBJ1,@OBJ1				entire object
+		MOVE	*PTR1,*PTR1				entire object through pointer
+		MOVE	@OBJ2,@OBJ3				array of objects
+		MOVE	@VAR2,@OBJ1.MB1			member through object
+		MOVE	@OBJ1.MB2.M1,@OBJ1.MB1[1]
+		MOVE	*PTR1->MB1,*PTR1->MB1		member through pointer
+		MOVE	*R2:STT1->M1,*1:CL1->MB1	member through register
 
-PROC1 PROC 
-	B *11
-	ENDP
+* Weirdos
+		MOVE	**PPTR1,@ST3			double indirection (works up to 16 *)
+		MOVE	*@ST1.M6,@VAR2			pointer is a structure member (**@ also works)
 
-	ENDC
+		COPY	"OONEEDED.S"
+		CEND
+		END
 
-* Standalone procedures
-* ---------------------
-PROC2	PROC
-	PARAMS P1,P2
-	PARAMS P2,(P1)
-	B	*11
-P1	DATA 0
-P2  TEXT "1"
-	RETVAL P1
-	ENDP
-
-* Structure type definition
-* -------------------------
-ST1	TYPEDEF STRUCT
-M1	DATA	0
-M2	BYTE[6]	{0}
-	ENDT
-
-* Declare data
-* ------------
-	VAR:
-*O1	CL1		illegal
-O2	CL2
-AO	CL2[3]
-	
-S1	STRUCT
-M1	DATA	>1234
-M2	BYTE[]	{1,2,3,4,5,6}
-	ENDT
-
-S2	ST1		{>5678,{7,8,9,10,11,12}}
-
-* Access structures
-* -----------------
-	LI		R1,>2222	start of code mark
-	LI		R1,S1
-	LI		R2,S2
-	CLR		@S1.M1
-	MOVB	@S1.M2[0],@S2.M2[1]	
-
-* Access class members
-* --------------------
-	LI		R1,O2
-	MOV		@O2.M2,@O2.M3.M1
-	SETO	@O2.M4
-	LI		R1,AO
-	LI		R0,AO[0]
-	LI		R1,AO[1]
-	LI		R1,AO[2]
-	MOV		@AO[1].M3.M1,@AO[0].M2
-	SETO	@AO[1].M4
-
-	LI		R2,>3333	endmark
-
-	CEND
-	END

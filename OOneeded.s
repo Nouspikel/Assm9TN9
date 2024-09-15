@@ -231,40 +231,101 @@ SK5	RTWP
 * ------------
 * Calls copy constructor RTOR to safely copy an object into another
 * BLWP @OORTOR
-* DATA flags			>Fs0d F: >8 = s is register, >C = s is ptr, >2 = d is register, >3 = d is ptr
+* DATA flags			>FsAd F: >8 = s is register, >4 = s is ptr, >2 = d is register, >1 = d is ptr  A: >8 = s array of ptrs, >4 = d is array of ptrs, >1 = array 	
 * DATA source			unless register
 * DATA dest				unless register
 * DATA RTOR				routine to call
+* DATA array_elements		only if array
+* DATA array_size		only if array
+*
+* Registers used (if not array, preserve only R0, else preserve R0-R5).
+* R0: number of objects
+* R1:	source object
+* R9: destination object
+* R2: copy of source argument (in case ptr) 
+* R3: copy of destination argument (in case ptr)
+* R5: flags
+* R4: object size
 *-------------------------------
 OORTOR	CTE DATA	WREGS1,RTOR1	
 *
-RTOR1 MOV	*14+,0		get flags	
-	JLT	SK17			register
-	MOV	*14+,1			get data word
-	SLA 0,2				test next flag
-	JOC SK18				ptr
-	JMP	SK19				object
-SK17	MOV	0,1				register
-	SLA 1,4				remove flags
-	SRL	1,11			make it even
-	A	13,1			add workspace
-	SLA 0,2				skip source flags
-SK18	MOV	*1,1			get source object address
-SK19	SLA 0,1				test destination flag
-	JOC	SK20				register
-	MOV	*14+,9			get data word
-	SLA 0,1				test next flag
-	JOC	SK21				ptr
-	JMP SK22				object
-SK20	MOV	0,9				register
-	SRL	9,2			make it even
-	A	13,9			add workspace
-SK21	MOV	*9,9			get this object address
-SK22	MOV *14+,11			get RTOR address
-	CI	11,>2000		test it
-	JHE	SK23				absolute address
-	A	9,11			virtual
-SK23	BL	*11
+RTOR1 MOV	*14+,5		get flags	
+	JLT	SK17			test register flag (bit >8000)
+	MOV	*14+,2			get data word (object or ptr)
+	SRC	5,15			test ptr flag (bit >4000)
+	JNC	SK18
+	MOV	5,11			get indirection counter
+	SLA	11,3			clear flags
+	SRC 	11,12			right align
+LP16	MOV	*2,2			source is ptr (not array): get object address
+	DEC	11			more indirections (**label syntax)
+	JNO	LP16			yes: next one
+	JMP	SK18			no: done with source	
+SK17	MOV	5,2				register
+	ANDI	2,>0F00			isolate register number
+	SRL	2,7			make it even
+	A	13,2			add workspace
+	MOV	*2,2			address of object
+	SRC	5,15			skip ptr flag
+SK18	SRC 	5,15				test destination flag (bit >2000)
+	JLT	SK20				register
+	MOV	*14+,3			get data word
+	SRC	5,15			test ptr flag (bit >1000)
+	JOC	SK19
+	MOV	*3,3			dest is ptr (not array): get object address
+	JMP 	SK19				
+SK20	MOV	5,3				register
+	ANDI	3,>003C			isolate register number
+	SRL	3,1			make it even
+	A	13,3			add workspace
+	MOV	*3,3			address of object
+	SRC	5,15			skip ptr flag
+SK19	LI	0,>0001			number of repeats
+	SRC	5,12			check if array (bit >0010)
+	JNC	LP15			not an array
+	MOV	*14+,0		# of array elements
+	MOV	*14+,4		object size
+
+LP15	MOV	3,9			prepare destination
+	SRC  5,1			check if pointer array (bit >0020)
+	JNC	SK21			object address
+	MOV	5,11			get number of indirections (**label notation)
+	SLA	11,2			clear flags
+	SRC	11,12			right align
+LP17	MOV	*9,9			get object address from current ptr
+	DEC	11			next indirection
+	JNO	LP17
+SK21	MOV	2,1			prepare source
+	SRC	5,1			check if pointer array (bit >0040)
+	JNC	SK22			object address 
+	MOV	*1,1			get object address from current ptr
+SK22	MOV *14,11			get RTOR address
+	CI	11,>2000			address or offset ?
+	JHE	SK23			absolute address
+	A	9,11			offset: make it an address
+SK23	MOV	1,@WREGS2+2		pass source ptr into R1
+	MOV	9,@WREGS2+18		pass this ptr into R9
+	MOV	11,@WREGS2+22		pass RTOR address into R11
+	LWPI	WREGS2		switch to dedicated workspace
+	BL	*11			call RTOR
+	LWPI	WREGS1		back to our workspace
+	DEC	0			decrement counter
+	JEQ	SK30			done
+
+	SRC	5,14			dest is array of ptrs (bits >0020)
+	JOC	SK31	
+	A	4,3			dest is object address: add size
+	JMP	SK32
+SK31	INCT	3			next ptr in array
+SK32	SRC	5,1			source is array of ptrs (bits >0040)
+	JOC	SK28			source is ptr array
+	A	4,2			source is object array or register: add size
+	JMP	SK33
+SK28	INCT	2			source is ptr array: next ptr
+SK33	SRC	5,13			restore flags (after testing bit >0010)
+	JMP	LP15
+
+SK30	INCT 14			skip RTOR address
 	RTWP
 *
 * Heap management

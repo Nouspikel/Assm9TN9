@@ -153,13 +153,15 @@ void CLabel::Create(STR name, CType* pType, int size, int flags, CSegment* pSegm
 //--------------------------------------------------------
 // Check if data labels are compatible (this label is recipient, pLab is source)
 //--------------------------------------------------------
-int CLabel::Compat(CLabel* pLab)
+int CLabel::Compat(CLabel* pLab, int checksize)
 {
 	int flags;
 
 	if((!m_pType)||(!pLab->m_pType)) return -1;					// can't tell
 
 	flags=m_pType->Compat(pLab->m_pType);						// check if types are compatible
+	if(!checksize) return flags;								// do not check size
+
 	if(m_Size>pLab->m_Size) flags|=0x02;						// size too big
 	else if(m_Size<pLab->m_Size) flags|=0x40;					// size too small
 
@@ -329,6 +331,27 @@ int CType::Compat(CType* pType)
 	return flags;
 }
 
+//--------------------------------------------------------
+// Check compatibility with external flags
+//--------------------------------------------------------
+int CType::Compat(int LabFlags, int LabSize, int Ignore)
+{
+	int flags=0;
+
+	if(LabFlags&~m_Demand)									// some extra flags are set
+	{
+		if(LabFlags&~m_Demand&~m_Allow) flags|=0x08;		// these are not allowed
+		else flags|=0x01;									// allowed with warning
+	}
+
+	if((LabFlags&(m_Demand&~Ignore))!=(m_Demand&~Ignore)) flags|=0x10;			// required flags are not set
+	if((LabFlags&m_Forbid)!=0) flags|=0x20;					// forbidden flags are set
+
+	if((LabSize>0)&&(LabSize<m_Size)) flags|=0x02;			// recipient is bigger: warning
+	if((m_Size>0)&&(LabSize>m_Size)) flags|=0x40;			// recipient is smaller: data loss
+
+	return flags;
+}
 
 //--------------------------------------------------------
 // Check if value is in range
@@ -704,3 +727,4 @@ int CChain::Length(int i)
 	if(m_pNext) return m_pNext->Length(i+1);
 	else return i+1;
 }
+

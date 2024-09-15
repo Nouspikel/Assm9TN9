@@ -31,8 +31,8 @@ NULL=nul
 ################################################################################
 # Begin Project
 # PROP Target_Last_Scanned "Assm99 - Win32 Debug"
-CPP=cl.exe
 RSC=rc.exe
+CPP=cl.exe
 
 !IF  "$(CFG)" == "Assm99 - Win32 Release"
 
@@ -333,7 +333,10 @@ DEP_CPP_PARSE=\
 	".\Defines.h"\
 	".\Labels.h"\
 	".\Logfile.h"\
+	".\Macros.h"\
 	".\Parser.h"\
+	".\Source.h"\
+	".\Symbols.h"\
 	".\Trees.h"\
 	
 

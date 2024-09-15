@@ -4,6 +4,7 @@
 class CListfile: public CParser
 {
 protected:
+	int m_Indata;
 	CValue GetModifier(STR* pLine, int Default);			// get (modifiers) after a field
 	int	m_Demand;											// filter flags: mandatory flags
 	int m_Forbid;											// filter flags: forbidden flags
@@ -25,9 +26,11 @@ protected:
 	int m_SourceMargin;										// minimal padding for source line
 	ofstream m_File;										// file object
 	int m_AddressSize;										// size of address field
+	int m_DataddrSize;										// size of data address field
 	char* m_SourceLine;										// memorized source line
 	char* m_CodeLine;										// coined code line
-	char* m_AddressLine;									// address code line
+	char* m_AddressLine;									// address line
+	char* m_DataddrLine;									// data address line
 	int m_Order[3*NFIELDS+1];								// field to output, by order of appearance
 	int m_Size[3*NFIELDS+1];								// size of text fields
 	char m_Pad[3*NFIELDS+1];								// padding characters
@@ -56,8 +59,8 @@ public:
 	CListfile();											// default constructor
 	CListfile(char* filename);								// constructor with file name
 	int Open(char* filename,int append=0);					// open the file
-	void Address(int offset, int segment);					// memorize address
-	void CodeWord(int value, char tag);						// memorize 1 code word
+	void Address(int offset, int segment, int dataseg);		// memorize address
+	void CodeWord(int value, char tag, int indata);			// memorize 1 code word
 	void SourceLine(STR line, int pass, STR macro);			// memorize source line
 	void Output();											// ouput 1 list line
 };

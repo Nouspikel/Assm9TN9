@@ -516,11 +516,11 @@ STR CMacro::GetParam(char name, int what)
 	switch(what)
 	{
 	case 0:
-		return m_Param[i];								// return invoked parameter
+		if(m_Param[i]) return _strdup(m_Param[i]);		// return invoked parameter
 	case 1:
-		return m_Default[i];							// return default
+		if(m_Default[i]) return _strdup(m_Default[i]);	// return default
 	case 2:
-		return m_Sep[i];								// return separator
+		if(m_Sep[i]) return _strdup(m_Sep[i]);			// return separator
 	}
 	return NULL;
 }
