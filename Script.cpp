@@ -12,6 +12,7 @@
 #include "Source.h"
 #include "Symbols.h"
 #include "Logfile.h"
+#include "Listfile.h"
 #include "Objectfile.h"
 #include "Engine.h"
 #include "Script.h"
@@ -20,6 +21,7 @@ extern CLogfile g_Log;
 extern CSymbols g_Symbols;
 extern CObjectfile g_Output;
 extern CEngine g_Engine;
+extern CListfile g_List;
 
 /////////////////////////////////////////////////////////////////////////////////////
 // CSourcefile class. Handles the script file
@@ -68,26 +70,39 @@ void CScript::Run()
     char line[1001];
 	STR pLine;
              
-    while(!m_File.eof())
-    {
-	    m_File.getline(line,1000);							// get line from file, strips the endmark
-		pLine=line;											// current character pointer
-		g_Log.Comment(line);								// log command line
+	if(!m_File) return;										// safety check
 
-		if(line[0]=='*') continue;							// comment line
-		if(cmd) free(cmd);
-        cmd=GrabLabel(&pLine);								// get command
-        if((!cmd)||(!cmd[0]))continue;                      // empty line
+	while(!m_File.eof())
+	{
+		try
+		{
+			m_File.getline(line,1000);							// get line from file, strips the endmark
+			pLine=line;											// current character pointer
+			g_Log.Comment(line);								// log command line
 
-        if(strcmp(cmd,"ASSM")==0) Assm(&pLine);
-        else if(strcmp(cmd,"COMP")==0) Comp(&pLine);
-        else if(strcmp(cmd,"CMD")==0) Cmd(&pLine);
-        else
-        {
-            g_Log.Error("Unknown script command",ERR_ENDLINE);
-        }
-    }
-	if(cmd) free(cmd);
+			if(line[0]=='*') continue;							// comment line
+			if(cmd) free(cmd);
+			cmd=GrabLabel(&pLine);								// get command
+			if((!cmd)||(!cmd[0]))continue;                      // empty line
+
+			if(strcmp(cmd,"ASSM")==0) Assm(&pLine);
+			else if(strcmp(cmd,"COMP")==0) Comp(&pLine);
+			else if(strcmp(cmd,"CMD")==0) Cmd(&pLine);
+			else
+			{
+				g_Log.Error("Unknown script command",ERR_ENDLINE);
+			}
+			if(cmd) free(cmd);
+			cmd=NULL;
+		}
+		catch(int level)										// catch script error, not caught by assembler
+		{
+			if(level<7) continue;								// only ERR_FATAL aborts script
+			return;
+		}
+	}
+
+
 }                                                  
 
 //----------------------------------------------------------------------------------
@@ -98,16 +113,16 @@ int CScript::Assm(STR* pLine)
     STR source=NULL;
     STR object=NULL;
     STR logfile=NULL;
-    STR options=NULL;
+    STR listfile=NULL;
     STR temp=NULL;
 
-    if(**pLine) source=GrabString(pLine);
-    if(**pLine) SkipSeps(pLine,", t");
+    if(**pLine) source=GrabString(pLine);					// get filenames
+    if(**pLine) SkipSeps(pLine,", \t");
     if(**pLine) object=GrabString(pLine);    
-    if(**pLine) SkipSeps(pLine,", t");
+    if(**pLine) SkipSeps(pLine,", \t");
     if(**pLine) logfile=GrabString(pLine);    
-    if(**pLine) SkipSeps(pLine,", t");
-    if(**pLine) options=GrabLabel(pLine);
+    if(**pLine) SkipSeps(pLine,", \t");
+    if(**pLine) listfile=GrabLabel(pLine);
 
     if((!source)||(source[0]==0))							// safety check
     {
@@ -115,7 +130,7 @@ int CScript::Assm(STR* pLine)
         return 1;
     }
     if((!object)||(object[0]==0))							// no output file provided
-    {
+    {														// coin one from source filename
         if(object) free(object);
         temp=_strndup(source,strchr(source,'.')-source);
         object=_strcata(temp,".o");							// change sourcefile.xxx into sourcefile.o
@@ -123,30 +138,35 @@ int CScript::Assm(STR* pLine)
     }
 
 	g_Symbols.Init();										// reset existing tables
-  	g_Engine.Init();		
+  	g_Engine.Init();										// init syntax engine		
 	if(logfile)												// use dedicated log file
     {
-      	g_Log.Open(logfile);								// this also closes previous file  
+      	g_Log.Open(logfile);								// this also closes the default log file  
     }
-	g_Output.Open(object);									// this also closes previous file
-	g_Engine.Parse(NULL,source);							// pass 1
-	g_Engine.Reset();		
+	if(listfile)											// use dedicated list file
+    {
+      	g_List.Open(listfile);								// this also closes previous file, if any 
+    }
+	g_Output.Open(object);									// this also closes previous file, if any
+
+	g_Engine.Parse(NULL,source);							// do pass 1
+	g_Engine.Reset();										// prepare for pass 2
 	g_Symbols.SetPass(2);
 
-	g_Output.Header();
-	g_Engine.Parse(NULL,source);							// pass 2
-	g_Output.Footer();
-
-	g_Output.Close();
+	g_Output.Header();										// output object file header (segment table)
+	g_Engine.Parse(NULL,source);							// do pass 2
+	g_Output.Footer();										// output symbol table and final line
+	g_Output.Close();										// done
+	g_Log.Report();											// report # of errors
 
     if(source) free(source);								// housekeeping
     if(object) free(object);
+    if(listfile) free(logfile);
     if(logfile)
 	{
 		free(logfile);
 		g_Log.Open("Errors.log",1);							// back to default log file in append mode
 	}
-    if(options) free(options);
 
     return 0;
 }
@@ -160,6 +180,7 @@ int CScript::Comp(STR* pLine)
     STR filename2=NULL;
     STR mode=NULL;
     STR options=NULL;
+	STR exclude=NULL;
     int compmode=0,line=0;
 	ifstream file1,file2;									// file objects
     char buf1[1001],buf2[1001],msg[256];                    // buffers
@@ -198,6 +219,8 @@ int CScript::Comp(STR* pLine)
     
     if(**pLine) SkipSeps(pLine,", \t");
     if(**pLine) options=GrabString(pLine,0);
+    if(**pLine) SkipSeps(pLine,", \t");
+    if(**pLine) exclude=GrabString(pLine,0);
 
 	file1.open(filename1,ios::nocreate);
 	if(!file1)
@@ -266,7 +289,7 @@ int CScript::Comp(STR* pLine)
                 g_Log.Comment("File 1 is longer than file 2");            
             break;
         case 4:												// tag by tag
-			CheckTags(&file1,&file2,options,NULL);
+			CheckTags(&file1,&file2,options,exclude);
             break;
     }
 
@@ -286,9 +309,9 @@ int CScript::Comp(STR* pLine)
 //----------------------------------------------------------------------------------
 void CScript::CheckTags(ifstream* pFile1, ifstream* pFile2, STR tocheck, STR skipped)
 {
-    int line1,line2,val1,val2,seg1,seg2,res,nbytes1=0,nbytes2=0,i,j,j1,j2,j3,where1,where2;
+    int line1,line2,val1,val2,seg1,seg2,nbytes1=0,nbytes2=0,i,j,j1,j2,j3,where1,where2;
     int comp1=0,comp2=0;
-    int payload1,payload2,psize1,psize2,check,addr91,addr92,addrA1,addrA2;
+    int psize1,psize2,check;
     char tag1,tag2;
 	CAVLnode* pNode;
     char label1[] = "12345678";

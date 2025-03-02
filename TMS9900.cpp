@@ -138,7 +138,7 @@ int CTMS9900::Assemble(int value,STR* pLine)
 			break;
 		case 2:												// jumps 
 			val=EvalExpression(pLine,4);
-			if(g_Symbols.pCurSeg->m_Number&VF_SEGMASK!=(val.Flags&VF_SEGMASK))	// sanity check
+			if((g_Symbols.pCurSeg->m_Number&VF_SEGMASK)!=(val.Flags&VF_SEGMASK))	// sanity check
 				g_Log.Error("Can't jump to a different segment",ERR_MISCODE);
 			if(((val.Value&0xFFFF)-(g_Symbols.pCurSeg->m_PC+2)>254)||((g_Symbols.pCurSeg->m_PC+2)-(val.Value&0xFFFF)>256))
 				g_Log.Error("Jump out of range",ERR_MISCODE);
@@ -200,7 +200,7 @@ int CTMS9900::Assemble(int value,STR* pLine)
 			if((val.Flags&VF_MODEMASK)==VF_SYMBOLIC)		// symbolic address
 			{
 				seg=val.Flags&VF_SEGMASK;					// destination segment
-				if((g_Symbols.pCurSeg->m_Number!=seg)&&(seg!=SN_AORG)&&(seg!=SN_NONE)&&(seg!=SN_PSEG)&&(seg!=SN_BLANK))	// check destination segment
+				if((g_Symbols.pCurSeg->m_Number!=seg)&&(seg!=SN_AORG)&&(seg!=SN_NONE)&&(seg!=SN_PSEG)&&(seg!=SN_BLANK)&&((!g_Symbols.pCurSeg->m_pDataseg)||(seg!=g_Symbols.pCurSeg->m_pDataseg->m_Number)))	// check destination segment
 					g_Log.Error("Branching directly to a different segment may not work",ERR_WARNING);
 				g_Output.EncodeWord(val.Value,0,seg);		// encode source address
 			}
@@ -216,7 +216,14 @@ int CTMS9900::Assemble(int value,STR* pLine)
 						if(g_Symbols.pCurProc->m_Uses&((CProc*)val.pLabel)->m_NestedUse)
 							g_Log.Error("BL call may overwrite registers used by current PROC",ERR_WARNING);
 					}
+					if(val.pLabel->m_Flags&LF_BLWP)			// call type mismatch
+						g_Log.Error("This procedure should be called with BLWP",ERR_MISCODE);
 				}
+			}
+			else if(op==0x0400)								// for BLWP only
+			{
+				if((val.pLabel)&&(val.pLabel->m_Flags&(LF_BL|LF_STACKRT)))	// call type mismatch
+						g_Log.Error("This procedure should be called with BL",ERR_MISCODE);
 			}
 			break;
 		case 6:												// 1 global operand
@@ -332,7 +339,7 @@ CValue CTMS9900::GetGlobal(STR* pLine, int writing)
 	}
 
 	(*pLine)++;												// @nnnn and @nnnn(Rx): skip the @
-	val=EvalExpression(pLine,4);							// TODO: mechanism to stop on ( without causing errors
+	val=EvalExpression(pLine,4);
 	val.Flags|=VF_SYMBOLIC;									// flag for register indexing
 	if(writing&&(val.Flags&VF_CONST))
 		g_Log.Error("Modifying a constant",ERR_MISCODE,1);
@@ -348,268 +355,3 @@ CValue CTMS9900::GetGlobal(STR* pLine, int writing)
 	}
 	return val;	
 }
-/*	
-//--------------------------------------------------------
-// Resolve text when number is expected: alias, label, etc.
-//--------------------------------------------------------
-CValue CTMS9900::ResolveName(STR* pLine, int digits)	// TODO: harmonize with ResolveName in CEngine
-{
-	CAVLnode* pNode;
-	CLabel* pLabel;
-	CLabel Fake;
-	CLabel* pMbr;
-	CClass* pClass=NULL;
-	STR label;
-	STR line;
-	STR old;
-	STR member=NULL;
-	CValue val,index;
-	int len,i,j;
-	STR Valid = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_$";	// valid label characters
-
-	if(**pLine=='$')										// special $ label
-	{
-		(*pLine)++;											// skip the $
-		if(**pLine=='>')									// $> means next $$ label
-			label=g_Symbols.NextAnonym();					// get its name
-		else if(**pLine=='<')								// $< means previous $$ label
-			label=g_Symbols.PrevAnonym();					// get its name
-		else if(strchr(Valid,**pLine))						// next char is a valid label char
-		{
-			(*pLine)--;										// back to $ char
-			label=GrabLabel(pLine,"@:#");					// isolate label name
-		}
-		else												// $ alone
-		{
-			if(!g_Symbols.pCurTypedef)	
-			{
-				val.Value=g_Symbols.pCurSeg->m_PC;			// $ alone means current 
-				val.Flags=(g_Symbols.pCurSeg->m_Number&VF_SEGMASK);	// segment it belongs to
-			}
-			else
-				val.Value=g_Symbols.CurFlags;				// but inside Typedef it means current flags
-			return val;
-		}													// parse other $ names as labels or aliases
-	}
-	else
-	{
-		label=GrabLabel(pLine,"@:#");						// isolate label name
-		if((!label)||(*label==0)) return val;				// error: end of line (or malloc error)
-	}
-
-	// Resolve SUPER keyword
-
-	if(strcmp(label,"SUPER")==0)							// check label in base class
-	{
-		if(g_Symbols.pCurClass==NULL)
-		{
-			g_Log.Error("SUPER is only valid within a class",ERR_ENDLINE,1);
-			return val;
-		}
-		if(**pLine=='.')
-			(*pLine)++;										// skip the dot
-		else
-		{
-			g_Log.Error("Expected syntax: SUPER.labelname ",ERR_ENDLINE,1);
-			return val;
-		}
-		if(g_Symbols.pCurClass->m_pBaseClass==NULL)
-		{
-			g_Log.Error("SUPER ignored within a base class",ERR_WARNING,1);
-		}
-		else
-		{
-			pClass=g_Symbols.pCurClass->m_pBaseClass;
-			label=GrabLabel(pLine,"@:#");					// isolate label name
-			if(!label) return val;							// error: end of line (or malloc error)
-			if(strchr(label,':'))							// class provided
-			{
-				g_Log.Error("Cannot specify :class with SUPER",ERR_ENDLINE,1);
-				return val;
-			}
-		}
-	}
-
-	pNode=g_Symbols.Aliases.find(label);					// check if matches a text alias
-	if(pNode)												// alias found
-	{
-		line=_strdup((CSTR)pNode->payload);					// make a copy of text alias
-		if(!line) ;											// error: malloc
-		len=strlen(line);									// remember text size
-		old=line=_strcata(line,*pLine);						// add what's left on the line
-		if(!line) ;											// error: malloc
-		val=EvalExpression(&line,digits,1);					// evaluate this (possibly recursive)
-		(*pLine)+=(line)-(old)-len;							// adjust line ptr, how many chars were used up
-		free(old);											// housekeeping
-		free(label);
-		return val;
-	}
-
-	pLabel=g_Symbols.FindLabel(label,3,pClass);				// check labels
-	free(label);											// housekeeping
-	val.pLabel=pLabel;
-	if(!pLabel)											
-	{
-		if(g_Symbols.Pass>1)
-		{
-			g_Log.Error("Label not found on pass 2",ERR_ENDLINE,2);
-			return val;
-		}
-		pLabel=&Fake;										// point to fake label for rest of routine
-	}
-	val.Value=pLabel->m_Value;								// get value 
-
-	if(pLabel->m_pSegment)									// unless it's an EQU label
-	{
-		val.Flags=(pLabel->m_pSegment->m_Number&VF_SEGMASK);	// set segment number
-		if((pLabel->m_pSegment->m_Number!=SN_AORG)&&(pLabel->m_pSegment->m_Number!=SN_NONE)&&!(pLabel->m_Flags&LF_MEMBER))
-			val.Flags|=VF_RELOC;							// add reloc flag unless it's AORG or EQUate or a proc member
-		else
-			val.Flags|=(SN_NONE&VF_SEGMASK);				// otherwise set "no segment" flag
-		if((pLabel->m_Flags&LF_LOCAL)&&(g_Symbols.pCurSeg)&&(pLabel->m_pSegment!=g_Symbols.pCurSeg)&&(pLabel->m_pSegment!=g_Symbols.pCurSeg->m_pDataseg))
-		{
-			g_Log.Error("LOCAL label accessed from another segment",ERR_ENDLINE,1);
-			return val;
-		}
-	}
-	else val.Flags|=(SN_NONE&VF_SEGMASK);					// otherwise set "no segment" flag
-
-	if(pLabel->m_Flags&(LF_REF|LF_SREF))
-		val.Flags|=VF_REF;									// add REF flag
-	if(pLabel->m_Flags&(LF_CONST))
-		val.Flags|=VF_CONST;								// add read-only flag
-	
-	for(i=-1;1;)											// array[i] or .member or complex notation: [][] or []. or .[] or .. or even more complex
-	{
-		if(**pLine=='[')									// array syntax
-		{
-			val.Flags|=VF_ELEMENT;							// set array-element flag
-			if(i>=3)
-				g_Log.Error("Too many dimensions (maximum 4)",ERR_ENDLINE,1);
-			else
-				i++;
-			(*pLine)++;										// skip the [
-			index=EvalExpression(pLine,4);					// get the index
-			if(**pLine==']')
-				(*pLine)++;									// skip the ]
-			else
-				g_Log.Error("Missing ] in array notation",ERR_BENIGN,1);
-			if(pLabel->m_Dim[i]==0)							// safety check
-			{
-				g_Log.Error("Size of array element is undefined",ERR_MISCODE,1);
-				continue;									
-			}
-			for(j=0;j<i;j++) index.Value*=pLabel->m_Dim[j];	// size of previous elements 
-			if(pLabel->m_pType)								// structure type
-				val.Value+=(index.Value*pLabel->m_pType->m_Size)&0xFFFF;	// get offset of the requested element
-			else if(pLabel->m_pClass)						// object
-				val.Value+=(index.Value*pLabel->m_pClass->m_Size)&0xFFFF;	// get offset of the requested element
-			continue;										// in case it's ar array of arrays, structures or unions
-		}
-
-		// name.member syntax
-
-		if((**pLine=='.')||((**pLine=='-')&&((*pLine)[1]=='>'))) // member syntax
-		{
-			i=-1;											// reset dimension counter
-			if(**pLine=='.')
-				(*pLine)++;									// skip the dot
-			else
-				(*pLine)+=2;								// skip the ->
-			member=GrabLabel(pLine);
-			if(member[0]=='$')								// special syntax
-			{
-				if(strcmp(member,"$SIZE")==0)				// report label info
-					val.Value=pLabel->m_Size;
-				else if(strcmp(member,"$FLAGS")==0)
-					val.Value=pLabel->m_Flags;
-				else if(strcmp(member,"$DIM1")==0)
-					val.Value=pLabel->m_Dim[0];
-				else if(strcmp(member,"$DIM2")==0)
-					val.Value=pLabel->m_Dim[1];
-				else if(strcmp(member,"$DIM3")==0)
-					val.Value=pLabel->m_Dim[2];
-				else if(strcmp(member,"$DIM4")==0)
-					val.Value=pLabel->m_Dim[3];
-				else if(strcmp(member,"$SEGNB")==0)
-				{
-					if(pLabel->m_pSegment)
-						val.Value=pLabel->m_pSegment->m_Number;
-					else 
-						val.Value=SN_NONE;
-				}					
-				else if(strcmp(member,"$SEGFL")==0)
-				{
-					if(pLabel->m_pSegment)
-						val.Value=pLabel->m_pSegment->m_Flags;
-					else 
-						val.Value=SN_NONE;
-				}				
-				else if(strcmp(member,"$TYPE")==0)
-				{
-					if(**pLine!='.')
-					{
-						g_Log.Error(".$TYPE notation requires type member name (e.g. .$TYPE.$DEMAND)",ERR_WARNING,1);
-						return val;
-					}
-					(*pLine)++;								// skip the second dot
-					member=GrabLabel(pLine);				// grabs member name
-					if(strcmp(member,"$SIZE")==0)			// report type info
-						val.Value=pLabel->m_pType->m_Size;
-					else if(strcmp(member,"$ALIGN")==0)
-						val.Value=pLabel->m_pType->m_Align;
-					else if(strcmp(member,"$DEMAND")==0)
-						val.Value=pLabel->m_pType->m_Demand;
-					else if(strcmp(member,"$FORBID")==0)
-						val.Value=pLabel->m_pType->m_Forbid;
-					else if(strcmp(member,"$ALLOW")==0)
-						val.Value=pLabel->m_pType->m_Allow;
-					else if(strcmp(member,"$DIM1")==0)
-						val.Value=pLabel->m_pType->m_Dim[0];
-					else if(strcmp(member,"$DIM2")==0)
-						val.Value=pLabel->m_pType->m_Dim[1];
-					else if(strcmp(member,"$DIM3")==0)
-						val.Value=pLabel->m_pType->m_Dim[2];
-					else if(strcmp(member,"$DIM4")==0)
-						val.Value=pLabel->m_pType->m_Dim[3];
-				}
-				else
-					g_Log.Error("Illegal use of $name",ERR_ENDLINE,1);		// fall through for all other $xxxx notation
-				val.Flags&=~(VF_RELOC|VF_SEGMASK);			// remove reloc flag and segment number: we're returning an immediate value
-				val.Flags|=(SN_NONE&VF_SEGMASK);			// not in a segment
-				return val;
-			} // .$xxx metadata
-
-			// name.subname notation
-
-			if(pLabel->m_pClass&&(pLabel->m_pClass->m_pMembers))	// object
-			{
-				pMbr=pLabel->m_pClass->FindMember(member);	// find member data, including in baseclasses
-				if(!pMbr)									// not found
-				{
-					g_Log.Error("Class member unknown",ERR_MISCODE,1);
-					break;
-				}
-			} 			
-			else if(pLabel->m_pType&&(pLabel->m_pType->m_pMembers))	// structure type
-				pMbr=pLabel->m_pType->m_pMembers->Find(member);			// search member list in type
-			else
-				pMbr=pLabel->m_pMembers->Find(member);		// search member list in structure/union
-
-			if(!pMbr)										// not found
-			{
-				g_Log.Error("Structure/union member unknown",ERR_MISCODE,1);
-				break;										// exit complex name loop
-			}
-			if(pMbr->m_Flags&LF_STATIC)						// static class member
-				val.Value=pMbr->m_Value;					// restart from its address/offset
-			else
-				val.Value+=pMbr->m_Value;					// non_static: add its offset
-			val.pLabel=pMbr;								// remember last label
-			pLabel=pMbr;									// in case member is itself an array, structure etc.
-			continue;							
-		} // .member
-		break;												// done with complex notation
-	} // for (complex)
-	return val;
-}*/

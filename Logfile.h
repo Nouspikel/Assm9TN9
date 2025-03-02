@@ -3,6 +3,10 @@ class CLogfile
 protected:
 	ofstream m_File;										// file object
 public:
+	void Report();
+	int m_ErrMax;
+	int m_ErrCount;
+	int m_WarnCount;
 	void Comment(STR message);
 	void Error(STR message, int level, int pass=3);			// announce error
 	CLogfile();												// default constructor

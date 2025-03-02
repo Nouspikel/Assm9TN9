@@ -151,6 +151,30 @@ void CLabel::Create(STR name, CType* pType, int size, int flags, CSegment* pSegm
 }
 
 //--------------------------------------------------------
+// Copy existing label (except name)
+//--------------------------------------------------------
+void CLabel::Copy(CLabel* pLab)
+{
+	CChain* pChain;
+
+	m_Value=pLab->m_Value;		
+	m_pType=pLab->m_pType;			
+	m_pSegment=pLab->m_pSegment;
+	m_Flags=pLab->m_Flags;		
+	m_Size=pLab->m_Size;			
+	m_Dim[0]=pLab->m_Dim[0];		
+	m_Dim[1]=pLab->m_Dim[1];			
+	m_Dim[2]=pLab->m_Dim[2];		
+	m_Dim[3]=pLab->m_Dim[3];			
+	m_pCalltype=pLab->m_pCalltype;
+	m_pClass=pLab->m_pClass;
+	for(pChain=pLab->m_pMembers;pChain;pChain=pChain->m_pNext)
+	{
+		m_pMembers=CChain::Add(pChain->m_pLabel,m_pMembers,-1);  // add at end of chain
+	}
+}
+
+//--------------------------------------------------------
 // Check if data labels are compatible (this label is recipient, pLab is source)
 //--------------------------------------------------------
 int CLabel::Compat(CLabel* pLab, int checksize)
@@ -199,7 +223,7 @@ CType::CType()
 	m_Name=NULL;
 	m_Size=0;
 	m_Align=2;
-	m_Demand=m_Forbid=m_Allow=0;
+	m_Compat=m_Demand=m_Forbid=m_Allow=0;
 	m_pMembers=NULL;
 	m_Dimensions=0;
 	m_Min=0;
@@ -216,7 +240,7 @@ CType::CType(STR name)
 	m_Name=_strdup(name);									// save name 
 	m_Size=0;												// rest is default
 	m_Align=2;
-	m_Demand=m_Forbid=m_Allow=0;
+	m_Compat=m_Demand=m_Forbid=m_Allow=0;
 	m_pMembers=NULL;
 	m_Dimensions=0;
 	m_Min=0;
@@ -228,11 +252,12 @@ CType::CType(STR name)
 //--------------------------------------------------------
 // Constructor with full info
 //--------------------------------------------------------
-CType::CType(STR name, int size, int align, int demand, int forbid, int allow)
+CType::CType(STR name, int size, int align, int compat, int demand, int forbid, int allow)
 {
 	m_Name=_strdup(name);									// save name 
 	m_Size=size;											// init the rest
 	m_Align=2;
+	m_Compat=compat;
 	m_Demand=demand;
 	m_Forbid=forbid;
 	m_Allow=allow;
@@ -265,6 +290,7 @@ CType* CType::Create(CType* pSource)
 		m_Name=NULL;
 	m_Size=pSource->m_Size;
 	m_Align=pSource->m_Align;
+	m_Compat=pSource->m_Compat;
 	m_Demand=pSource->m_Demand;
 	m_Forbid=pSource->m_Forbid;
 	m_Allow=pSource->m_Allow;
@@ -282,15 +308,17 @@ CType* CType::Create(CType* pSource)
 }
 
 //--------------------------------------------------------
-// Check if type is compatible with another (this is recipent)
+// Check if type is compatible with another (this is destination, pType is source)
+// ----------------------------------------
+// Flag precedence: allow > forbid (source) > forbid (destination) > demand  
 //
 // -1 = cannot answer
 // 00 = same type
 // 01 = flag warning
 // 02 = size too big
 // 04 = alignment differs
-// 08 = extra flags not allowed
-// 10 = demande flags absent
+// 08 = 
+// 10 = demanded flags absent
 // 20 = forbidden flags present
 // 40 = size too small (data loss)
 // 80 = array/struct mismatch
@@ -301,17 +329,17 @@ int CType::Compat(CType* pType)
 	CChain *pDest,*pSource;
 
 	if(pType==this) return 0;								// same type
-	if(pType==NULL) return -1;								// no asnwer possible
+	if(pType==NULL) return -1;								// no answer possible
 
 	if(pType->m_Align!=m_Align) flags|=0x04;				// different alignment
 
-	if(pType->m_Demand&~m_Demand)							// some extra flags are set
-	{
-		if(pType->m_Demand&~m_Demand&~m_Allow) flags|=0x08;	// these are not allowed
-		else flags|=0x01;									// allowed with warning
+//	if((pType->m_Compat)&&((pType->m_Compat&m_Allow)==0))	// no flags in source, or allowed flag set in source ?
+	if((pType->m_Allow&m_Compat)==0)							// compat flag listed as allowed in source ?
+	{														// no: check further
+		if(pType->m_Compat&m_Forbid) flags|=0x20;			// forbidden flags are set in source
+		if(pType->m_Forbid&m_Compat) flags|=0x20;			// forbidden flags are set in destination
+		if((pType->m_Demand&m_Demand)!=m_Demand) flags|=0x10;	// demanded flags are not set
 	}
-	if(pType->m_Demand&m_Demand!=m_Demand) flags|=0x10;		// required flags are not set
-	if(pType->m_Demand&m_Forbid!=0) flags|=0x20;			// forbidden flags are set
 
 	if((pType->m_Size>0)&&(pType->m_Size<m_Size)) flags|=0x02;	// recipient is bigger: warning
 	if((m_Size>0)&&(pType->m_Size>m_Size)) flags|=0x40;		// recipient is smaller: data loss
@@ -332,20 +360,17 @@ int CType::Compat(CType* pType)
 }
 
 //--------------------------------------------------------
-// Check compatibility with external flags
+// Check compatibility with external flags (this is destination, flags are source)
 //--------------------------------------------------------
 int CType::Compat(int LabFlags, int LabSize, int Ignore)
 {
 	int flags=0;
 
-	if(LabFlags&~m_Demand)									// some extra flags are set
-	{
-		if(LabFlags&~m_Demand&~m_Allow) flags|=0x08;		// these are not allowed
-		else flags|=0x01;									// allowed with warning
+	if(LabFlags&&((LabFlags&m_Allow)==0))					// no flags in source, or allowed flag set in source ?
+	{														// no: check further
+		if(LabFlags&m_Forbid) flags|=0x20;					// forbidden flags are set in source (cannot check reciprocity)
+		if((LabFlags&(m_Demand&~Ignore))!=(m_Demand&~Ignore)) flags|=0x10;			// required flags are not set
 	}
-
-	if((LabFlags&(m_Demand&~Ignore))!=(m_Demand&~Ignore)) flags|=0x10;			// required flags are not set
-	if((LabFlags&m_Forbid)!=0) flags|=0x20;					// forbidden flags are set
 
 	if((LabSize>0)&&(LabSize<m_Size)) flags|=0x02;			// recipient is bigger: warning
 	if((m_Size>0)&&(LabSize>m_Size)) flags|=0x40;			// recipient is smaller: data loss
@@ -727,4 +752,5 @@ int CChain::Length(int i)
 	if(m_pNext) return m_pNext->Length(i+1);
 	else return i+1;
 }
+
 

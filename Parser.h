@@ -3,12 +3,14 @@
 class CParser
 {
 public:
+	int _strcmp(CSTR str1, CSTR str2);
 	CValue GetNumber(STR* pLine, int digits=4);
 	virtual CValue ResolveName(STR* pLine, int digits=4);
 	void SkipSeps(STR* pLine, STR seps);
 	void FindSeps(STR* pLine, STR seps);
 	STR GrabLabel(STR* pLine, STR extra=NULL, int noempty=0);
 	STR GrabString(STR* pLine, int quoted=1);
+	STR ParseString(STR* pLine, char quote=0);
 	CValue EvalTerm(STR* pLine, int digits);
 	CValue EvalExpression(STR* pLine, int digits=4, int level=99);
 	
@@ -20,4 +22,6 @@ public:
 	int EvalCondition(STR* pLine, int level);
 	int EvalComparison(STR* pLine, int term1=-1);
 	int GetClause(STR* pLine);
+	int EvalTxtComp(STR* pLine, STR s1=NULL);
+	STR GetTxtClause(STR* pLine);
 };

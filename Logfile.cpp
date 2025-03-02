@@ -25,6 +25,8 @@ CLogfile::CLogfile()
 	m_ErrLevel=ERR_ENDLINE;
 	m_WarnLevel=ERR_BENIGN;
 	m_FatalLevel=ERR_FATAL;
+	m_ErrCount=0;
+	m_ErrMax=100;
 }
 
 //--------------------------------------------------------
@@ -34,6 +36,8 @@ CLogfile::CLogfile(char* filename)
 {
 	m_ErrLevel=ERR_ENDLINE;
 	m_WarnLevel=ERR_BENIGN;
+	m_ErrCount=0;
+	m_ErrMax=100;
 
 	if((m_File)&&(m_File.is_open())) m_File.close();
 
@@ -54,9 +58,9 @@ int CLogfile::Open(char* filename,int append)
 	if((m_File)&&(m_File.is_open())) m_File.close();
 
 	if(append)
-		m_File.open(filename,ios::app);						// open in append mode
+		m_File.open(filename,ios::app);								// open in append mode
 	else
-		m_File.open(filename,ios::out);						// open afresh
+		m_File.open(filename,ios::out);								// open afresh
 
 	if(!m_File)
 	{
@@ -80,28 +84,34 @@ void CLogfile::Error(STR message, int level, int pass)
 		{
 			if((pChain->m_Name)&&(strstr(message,pChain->m_Name))) return;
 		}
-		if(level>m_ErrLevel)								// announce either error or warning
+		if(level>m_ErrLevel)										// announce either error or warning
+		{
 			m_File.write("Error: ",7);
+			m_ErrCount++;											// count total errors
+		}
 		else
+		{
 			m_File.write("Warning: ",9);
-		m_File.write(message,strlen(message));				// error message
+			m_WarnCount++;											// count total warnings
+		}
+		m_File.write(message,strlen(message));						// error message
 
 		if(g_Symbols.pSource)
 		{
-			m_File.write("\nIn file '",10);						// position in file
+			m_File.write("\nIn file '",10);							// position in file
 			m_File.write(g_Symbols.pSource->m_Filename,strlen(g_Symbols.pSource->m_Filename));	// file name
 			m_File.write("' line",6);
-			sprintf(buffer," %d ",g_Symbols.pSource->m_LineNb);	// encode line number
+			sprintf(buffer," %d ",g_Symbols.pSource->m_LineNb);		// encode line number
 			m_File.write(buffer,strlen(buffer));
 		}
 
-		if(g_Symbols.pCurMacro)								// if inside a macro
+		if(g_Symbols.pCurMacro)										// if inside a macro
 		{
 			m_File.write(" in macro '",11);
 			m_File.write(g_Symbols.pCurMacro->m_Name,strlen(g_Symbols.pCurMacro->m_Name)); // macro name
 			m_File.write("' line",6);
 			sprintf(buffer," %d",g_Symbols.pCurMacro->m_LineNb);
-			m_File.write(buffer,strlen(buffer));			// macro body line
+			m_File.write(buffer,strlen(buffer));					// macro body line
 		}
 
 		m_File.put('\n');
@@ -116,16 +126,40 @@ void CLogfile::Error(STR message, int level, int pass)
 		}
 	}
 
-	if(level>m_FatalLevel)
+	if(level>m_FatalLevel)											// fatal error: abort
 		throw level;
+
+	if(m_ErrCount>m_ErrMax)											// abort if too many errors
+	{
+		m_File.write("Too many errors, aborting",25);
+		m_File.put('\n');
+		cout << "Too many error, aborting\n";
+	//	m_ErrCount=0;												// so it won't happen again
+		throw m_FatalLevel;
+	}
 }
 
 //--------------------------------------------------------
 // Issues comment
 //--------------------------------------------------------
 void CLogfile::Comment(STR message)
-{
-		m_File.write(message,strlen(message));				// error message
+{		
+		m_File.write(message,strlen(message));						// error message
 		m_File.put('\n');
 		cout << message << "\n";
+}
+
+//--------------------------------------------------------
+// Final reports
+//--------------------------------------------------------
+void CLogfile::Report()
+{
+	char buffer[80];
+
+	sprintf(buffer,"Completed with %d warnings and %d errors",m_WarnCount,m_ErrCount);		// encode number of errors
+	m_File.write(buffer,strlen(buffer));							// message
+	m_File.put('\n');
+	cout << buffer << "\n";
+
+	m_File.write("(c) 2025 Thierry Nouspikel\n",27);
 }

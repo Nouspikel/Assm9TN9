@@ -47,26 +47,32 @@ CClass::CClass(STR name)
 //--------------------------------------------------------
 // See if data mamber exists in base classes
 //--------------------------------------------------------
-CLabel* CClass::FindMember(STR name)
+CLabel* CClass::FindMember(STR name,int which)
 {
-	char buf[80];
-	char* longname=buf;
-	CLabel* pLab;
+	char Buf[80]={'\0'};	
+	char* longname=Buf;
+	CLabel* pLab=NULL;
 
-	if(m_pMembers)											// this class has data members
+	longname=_strdup(name);									// append :classname
+	strcat(longname,":");
+	strcat(longname,m_Name);
+
+	if((which&0x01)&&(m_pMembers))							// search data members
 	{
-		if((pLab=m_pMembers->Find(name)))					// find label in current class
-			return pLab;									// found
-	
-		longname=_strdup(name);								// append :classname
-		strcat(longname,":");
-		strcat(longname,m_Name);
-		pLab=m_pMembers->Find(longname);					// find label in current class
+		pLab=m_pMembers->Find(name);						// find label in current class
+		if(!pLab) pLab=m_pMembers->Find(longname);			// try with decorated name
+		if(pLab) return pLab;								// found
+	}
+
+	if((which&0x02)&&(m_pMemberProcs))						// search member procs
+	{
+		pLab=m_pMemberProcs->Find(name);					// find label in current class
+		if(!pLab) pLab=m_pMemberProcs->Find(longname);		// try with decorated name
 		if(pLab) return pLab;								// found
 	}
 	
 	if(m_pBaseClass)										// if there is a base class
-		return m_pBaseClass->FindMember(name);				// try to find it there, recursively
+		return m_pBaseClass->FindMember(name,which);		// try to find it there, recursively
 
 	return NULL;											// else not found
 } 

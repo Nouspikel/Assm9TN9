@@ -7,6 +7,7 @@
 class CEngine: public CParser
 {
 public:
+	void EvenOut(int val, int indef=0);
 	int GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabel, int stacksize, int* pFlags=NULL, int* pImmed=NULL);	// generate macro code to access variables
 	int ParseParams(STR* pLine, CProc* pProc);
 	CEngine();												// constructor
@@ -21,7 +22,7 @@ public:
 	int DeclareData(STR label, STR opcode,PTR payload, STR* pLine);		// data declaration inline
 	int DeclareArray(CLabel* pLabel, STR* pLine);
 	int DeclareObject(STR label, CClass* pClass,STR* pLine);	// object inline declaration
-	int InitData(CType* pType, int grain, STR* pLine, int inarray=0, int isptr=0, CClass* pClass=NULL);		// data initialization on declaration line
+	int InitData(CType* pType, int grain, STR* pLine, int inarray=0, int isptr=0, CClass* pClass=NULL, int maxsize=0);		// data initialization on declaration line
 	int InitArray(STR* pLine, CLabel* pLabel, int ofwhat);	// array initialization on declaration line
 	int InitObject(CClass* pClass, STR* pLine, CLabel* pLabel, int arraysize=-1);		// object initialization on declaration line
 //	CValue ResolveName(STR* pLine, int digits=4);			// resolve label name (override CParser)
@@ -40,6 +41,7 @@ public:
 	int CallDef(STR label, STR keyword, STR* pLine);
 	int Class(STR label, STR cmd, STR* pLine);
 	int Clone(STR label, STR cmd, STR* pLine);
+	int Compat(STR label, STR cmd, STR* pLine);
 	int Def(STR label, STR cmd, STR* pLine);	
 	int DeleteObject(STR label, STR cmd, STR* pLine);	
 	int Demand(STR label, STR cmd, STR* pLine);
@@ -50,6 +52,8 @@ public:
 	int EndType(STR label, STR cmd, STR* pLine);
 	int Enum(STR label, STR cmd, STR* pLine);
 	int Equate(STR label, STR cmd, STR* pLine);
+	int Equatxt(STR label, STR cmd, STR* pLine);
+	int Error(STR label, STR cmd, STR* pLine);
 	int Even(STR label, STR cmd, STR* pLine);
 	int Forbid(STR label, STR cmd, STR* pLine);
 	int Forward(STR label, STR cmd, STR* pLine);
@@ -80,10 +84,13 @@ public:
 	int Valid(STR label, STR cmd, STR* pLine);
 	int VarCte(STR label, STR cmd, STR* pLine);
 
+	int SetLabel(STR* pLine);
+
 //	CLabel* FindLabel(STR Name, STR Context);				// find a label within a scope
 //	STR ScopeLabel(STR Name, int macronumber);				// generate label name with scope (proc and macro)
 
 protected:
+	int m_BlockComment;
 	CSTRtree m_Commands;									// tree of valid commands (most) and ptr
 	CMacro* m_pMacrobody;									// used when expanding a macro
 	CLabel* m_pLabel;										// used within structure or union (not as typedef)

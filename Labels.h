@@ -64,6 +64,7 @@ public:
 	STR m_Name;				// type name
 	int m_Size;				// size in bytes (0 = variable)
 	int m_Align;			// aligments (1,2,4...)
+	int m_Compat;			// compatibility flags
 	int m_Demand;			// flags that must be set for type matching
 	int m_Forbid;			// flags not accepted for type matching
 	int m_Allow;			// flags accepted for type matching (warning if mismatch)
@@ -76,7 +77,7 @@ public:
 
 	CType();				// default constuctor
 	CType(STR name);
-	CType(STR name, int size, int align, int demand=0, int forbid=0, int allow=0);
+	CType(STR name, int size, int align, int compat=0, int demand=0, int forbid=0, int allow=0);
 	~CType();				// destructor
 	CType* Create(CType* pSource);	// copy from another type
 	int Validate(int val);	// check if value is valid for this type
@@ -87,6 +88,7 @@ public:
 class CLabel
 {
 public:
+	void Copy(CLabel* pLab);
 	int Compat(CLabel* pLab, int checksize=1);	// check type compatibility
 	STR m_Name;				// label name
 	int m_Value;			// value
@@ -129,7 +131,7 @@ public:
 	CClass* FindInnerclass(STR classname);
 	int IsFriend(STR name);
 	CClass* FindBaseclass(STR classname);
-	CLabel* FindMember(STR name);
+	CLabel* FindMember(STR name, int which=1);
 	CClass(STR name);
 	CClass();
 

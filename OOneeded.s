@@ -41,16 +41,34 @@
 *       ...				repeat for other params
 *		DATA	0		endmark
 *
+*=================================
+		USING	"OONEEDED"
+				B	@SKIPALL				skip to the end (non executable from here)
 
+* Procedures calles with BLWP
+* ---------------------------
+OOINIT	CTE DATA	OOWR1,INIOO1
+OOEND	CTE DATA	OOWR1,ENDOO1
+OONEW	CTE DATA	OOWR1,OONEW1
+OONEW2	B	@OONEW3	
+OODEL	CTE DATA	OOWR1,OODEL1
+OORTOR	CTE DATA	OOWR1,RTOR1	
+MALLOC	CTE DATA	OOWR1,MALLOC2
+FREE	CTE DATA	OOWR1,FREE2	
+
+		USING	~"OONEEDED"
+
+		NAMESPACE	"OONEEDED"
 *
-WREGS1	VAR DATA 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
-WREGS2	VAR DATA 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
+	
+OOWR1	VAR DATA 0,1,2,3,4,5,6,7,8,9,10,11,1213,14,15
+OOWR2	VAR DATA 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15
 *-------------------------------
 * OOINIT command
 * --------------
 * Must be called once to initialize hard objects and/or prepare the heap
 *-------------------------------
-OOINIT	CTE DATA	WREGS1,INIOO1
+*OOINIT	CTE DATA	OOWR1,INIOO1	vectors for BLWP
 
 * Init heap (where to store objects created with NEW)
 
@@ -112,7 +130,7 @@ SK4	MOV	*6,4		retrieve parent list ptr
 * -------------
 * Should be called when terminating program to destroy hard objects
 *-------------------------------
-OOEND	CTE DATA	WREGS1,ENDOO1
+*OOEND	CTE DATA	OOWR1,ENDOO1	vectors for BLWP
 
 ENDOO1	MOV	*14+,4		get list ptr
 	JEQ	SK5		none
@@ -120,15 +138,15 @@ LP11 MOV	*4+,6		get object dataspace ptr
 	JEQ	SK5		done
 LP3	MOV	*4+,1		get v-table init data ptr (destructor address)
 	INCT	4	skip constructor param list
-	MOV	6,@WREGS2+18	pass "this" pointer into future R9
-	MOV	*1,@WREGS2+22	pass destructor address into R11
+	MOV	6,@OOWR2+18	pass "this" pointer into future R9
+	MOV	*1,@OOWR2+22	pass destructor address into R11
 	JEQ	LP3		no desctructor for this object
-	LWPI	WREGS2	switch to dedicated workspace
+	LWPI	OOWR2	switch to dedicated workspace
 	CI	11,>2000
 	JHE	SK13
 	A	9,11
 SK13	BL	*11		call destructor
-	LWPI	WREGS1	back to our workspace
+	LWPI	OOWR1	back to our workspace
 	JMP	LP11		next object
 *
 *-------------------------------
@@ -136,7 +154,7 @@ SK13	BL	*11		call destructor
 * -----------
 * Creates a new "soft" object on the heap, initia	lizes it
 *-------------------------------
-OONEW	CTE DATA	WREGS1,OONEW1	vectors for BLWP
+*OONEW	CTE DATA	OOWR1,OONEW1	vectors for BLWP
 
 OONEW1	MOV	*14+,2		get pointer address
 	MOV	*14+,1		get v-table init ptr
@@ -148,7 +166,7 @@ OONEW1	MOV	*14+,2		get pointer address
 	BL	@INITAB		init v-table
 	B	*14		return with same workspace (will come back at OONEW2)	
 *
-OONEW2	MOV	11,14		trick to return to caller with RTWP
+OONEW3	MOV	11,14		trick to return to caller with RTWP
 	BL	@CLCTOR		constructor calling routine
 * TODO: init nested objects
 SK10	RTWP
@@ -193,15 +211,15 @@ LP2	MOVB	*5+,*2+		copy 1 byte
 *-------------------------------
 * Call constructor
 *-------------------------------
-CLCTOR	MOV	*1+,@WREGS2+22 	put constructor address into R11
+CLCTOR	MOV	*1+,@OOWR2+22 	put constructor address into R11
 	JEQ	SK1		none
-	MOV	6,@WREGS2+18 	put "this" pointer into R9
-	LWPI	WREGS2		switch to dedicated workspace
+	MOV	6,@OOWR2+18 	put "this" pointer into R9
+	LWPI	OOWR2		switch to dedicated workspace
 	CI	11,>2000		address or offset ?
 	JHE  SK11			address
 	A	9,11			make offset an address
 SK11	BL	*11		call constructor
-	LWPI	WREGS1		back to our workspace
+	LWPI	OOWR1		back to our workspace
 SK1	B	*11	
 *
 *-------------------------------
@@ -209,20 +227,20 @@ SK1	B	*11
 * --------------
 * Deletes an object from its pointer, calls destructor if any
 *-------------------------------
-OODEL	CTE DATA	WREGS1,OODEL1
+*OODEL	CTE DATA	OOWR1,OODEL1	vectors for BLWP
 *
 OODEL1	MOV	*14+,6		get object ptr 
 	MOV	*6,6		get object address (in data space)
 	MOV	*14+,1		get init data ptr
-	MOV	*1,@WREGS2+22	get destructor ptr into future R11
+	MOV	*1,@OOWR2+22	get destructor ptr into future R11
 	JEQ	SK3		no destructor
-	MOV	6,@WREGS2+18	get "this" pointer into future R9
-	LWPI	WREGS2		switch to dedicated workspace
+	MOV	6,@OOWR2+18	get "this" pointer into future R9
+	LWPI	OOWR2		switch to dedicated workspace
 	CI	11,>2000		offset or address
 	JHE	SK12			address
 	A	9,11			make offset an address
 SK12	BL	*11		call destructor
-	LWPI	WREGS1		back to our workspace
+	LWPI	OOWR1		back to our workspace
 SK3	BL	@FREE1		free memory (ptr in R6)
 SK5	RTWP
 *
@@ -247,7 +265,7 @@ SK5	RTWP
 * R5: flags
 * R4: object size
 *-------------------------------
-OORTOR	CTE DATA	WREGS1,RTOR1	
+*OORTOR	CTE DATA	OOWR1,RTOR1		vectors for BLWP
 *
 RTOR1 MOV	*14+,5		get flags	
 	JLT	SK17			test register flag (bit >8000)
@@ -303,12 +321,12 @@ SK22	MOV *14,11			get RTOR address
 	CI	11,>2000			address or offset ?
 	JHE	SK23			absolute address
 	A	9,11			offset: make it an address
-SK23	MOV	1,@WREGS2+2		pass source ptr into R1
-	MOV	9,@WREGS2+18		pass this ptr into R9
-	MOV	11,@WREGS2+22		pass RTOR address into R11
-	LWPI	WREGS2		switch to dedicated workspace
+SK23	MOV	1,@OOWR2+2		pass source ptr into R1
+	MOV	9,@OOWR2+18		pass this ptr into R9
+	MOV	11,@OOWR2+22		pass RTOR address into R11
+	LWPI	OOWR2		switch to dedicated workspace
 	BL	*11			call RTOR
-	LWPI	WREGS1		back to our workspace
+	LWPI	OOWR1		back to our workspace
 	DEC	0			decrement counter
 	JEQ	SK30			done
 
@@ -339,7 +357,7 @@ SK30	INCT 14			skip RTOR address
 * Allocates memory on the heap. Requested size in R0. Returns pointer in R6. JEQ if error
 * Fuses free chunks until if finds one that can accomodate requested size.
 *-------------------------------
-MALLOC	CTE DATA	WREGS1,MALLOC2
+*MALLOC	CTE DATA	OOWR1,MALLOC2	vectors for BLWP
 
 MALLOC2	ANDI	15,>E000		clear Eq flag to return with no error
 	MOV		*13,0			get size
@@ -395,7 +413,7 @@ SK9	B	*11
 * Releases memory. Pointer in R6
 * Fuses freed chunk with any subsequent free chunk(s)
 * --------------------
-FREE	CTE DATA	WREGS1,FREE2
+*FREE	CTE DATA	OOWR1,FREE2	vectors for BLWP
 
 FREE2	ANDI	15,>E000		clear Eq flag to return with no error
 	MOV	@2(13),6	get pointer
@@ -425,3 +443,5 @@ LP10	MOV	6,7
 	JMP	LP10		check again
 
 H80	CTE DATA >8000
+SKIPALL
+	ENDN

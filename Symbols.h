@@ -20,7 +20,9 @@ public:
     CSTRtree Segments;		// list of segments
     CSTRtree Calltypes;		// list of calling types
 	CSTRtree Classes;		// list of classes
+	CSTRtree Strings;		// list of string variables
 	CSourcefile* pSource;	// source file
+	int SourceNb;			// source file number
     CSegment* pCurSeg;		// current segment
     CProc* pCurProc;		// current procedure
 	CClass* pCurClass;		// current class
@@ -31,7 +33,7 @@ public:
 	STR CurLine;			// buffer for current line
     CSegment* pPSEG;		// $PSEG segment
 	int m_Initialized;		// init flag: 0= not yet, 1= done, -1=never
-
+	CLabel* m_pAssm;		// A$$M label
     CSymbols();
 	~CSymbols();
     void Init();
@@ -41,13 +43,14 @@ public:
 	STR PrevAnonym();
 	CLabel* FindLabel(STR Name, int Scope=0, CClass* pClass=NULL);
 	CLabel* FindMember(STR member, STR classname, STR procname=NULL, int flags=LF_PUBLIC);
-	STR ScopeLabel(STR name, int what=0x07);
+	STR ScopeLabel(STR name, int what=0x07, int invar=0);
 	void FixRef();
 	static void ResetPC(CAVLnode* pNode, int i);
  	static void ResetMacro(CAVLnode* pNode, int i);
 	static void DeleteLabel(CAVLnode* pNode, int i);
     static void DeleteType(CAVLnode* pNode, int i);
     static void DeleteSegment(CAVLnode* pNode, int i);
+    static void DeleteString(CAVLnode* pNode, int i);
 	static void ResetCalltype(CAVLnode* pNode, int i);
 	static void ResetClass(CAVLnode* pNode, int i);
 protected:

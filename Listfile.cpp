@@ -28,7 +28,7 @@ extern CLogfile g_Log;
 	enum {CT_NONE,CT_NAME,CT_LONGNAME,CT_SIZE,CT_VALUE,CT_PARENT,CT_SEGMENT,CT_FLAGS,CT_NMEMBERS,CT_NPROCS,CT_NFRIENDS,CT_NIMPLEMENTS,CT_MEMBERS,CT_PROCS,CT_FRIENDS,CT_IMPLEMENTS,CT_SPACE};
 	enum {MT_NONE,MT_NAME,MT_LONGNAME,MT_TYPE,MT_LINE,MT_INVOKED,MT_MINPAR,MT_MAXPAR,MT_NLINES,MT_GREEDY,MT_PARAMS,MT_SPACE};
 	enum {ST_NONE,ST_NAME,ST_TYPE,ST_SIZE,ST_PC,ST_FLAGS,ST_NB,ST_DSEG,ST_NOBJECTS,ST_OBJECTS,ST_SPACE};
-	enum {DT_NONE,DT_NAME,DT_SIZE,DT_ALIGN,DT_DEMAND,DT_FORBID,DT_ALLOW,DT_DIMS,DT_MIN,DT_MAX,DT_STEP,DT_NMEMBERS,DT_MEMBERS,DT_SPACE};
+	enum {DT_NONE,DT_NAME,DT_SIZE,DT_FLAGS,DT_ALIGN,DT_DEMAND,DT_FORBID,DT_ALLOW,DT_DIMS,DT_MIN,DT_MAX,DT_STEP,DT_NMEMBERS,DT_MEMBERS,DT_SPACE};
 	enum {TT_NONE,TT_NAME,TT_NCALLERS,TT_NPROLOGS,TT_NEPILOGS,TT_CALLERS,TT_PROLOGS,TT_EPILOGS,TT_SPACE};
 	enum {AT_NONE,AT_NAME,AT_VALUE,AT_SPACE};
 
@@ -41,6 +41,7 @@ CListfile::CListfile()
 	m_CodeLine=NULL;
 	m_AddressLine=NULL;
 	m_DataddrLine=NULL;
+	m_Selected=NULL;
 	m_SourceMax=999;
 	m_SourceSize=72;
 	m_SourceMargin=0;
@@ -50,10 +51,14 @@ CListfile::CListfile()
 	m_ShowTag=1;
 	m_ShowSegment=5;
 	m_ShowMacro=2;
-	m_ShowAddress=m_ShowCode=m_ShowSource=1;
-	m_Sep1=m_Sep3='|';
+	m_ShowAddress=m_ShowCode=m_ShowSource=m_ShowLinenb=m_ShowFilename=m_ShowMacroline=m_ShowMacrofile=1;
+	m_ShowFalseif=1;
+	m_Sep1='|';
 	m_Sep0=':';
 	m_Sep2=' ';
+	m_Sep3='|';
+	m_Sep4=' ';
+	m_SepM=':';
 	m_SubHeader=NULL;
 	m_SubHeader2=NULL;
 	}
@@ -69,6 +74,7 @@ CListfile::CListfile(char* filename)
 	m_CodeLine=NULL;
 	m_AddressLine=NULL;
 	m_DataddrLine=NULL;
+	m_Selected=NULL;
 	m_SourceMax=999;
 	m_SourceSize=80;
 	m_SourceMargin=0;
@@ -78,10 +84,14 @@ CListfile::CListfile(char* filename)
 	m_ShowTag=1;
 	m_ShowSegment=5;
 	m_ShowMacro=2;
-	m_ShowAddress=m_ShowCode=m_ShowSource=1;
-	m_Sep1=m_Sep3=' ';
+	m_ShowAddress=m_ShowCode=m_ShowSource=m_ShowLinenb=m_ShowFilename=m_ShowMacroline=m_ShowMacrofile=1;
+	m_ShowFalseif=1;
+	m_Sep1='|';
 	m_Sep0=':';
 	m_Sep2=' ';
+	m_Sep3='|';
+	m_Sep4=' ';
+	m_SepM=':';
 	m_SubHeader=NULL;
 	m_SubHeader2=NULL;
 
@@ -177,7 +187,7 @@ void CListfile::Output()
 		if(m_Sep3) m_File.put(m_Sep3);					// append separator
 	}
 
-	if(m_SourceLine&&m_ShowSource)						// output source line
+	if(m_SourceLine)									// output source line
 	{
 		old=(int)strlen(m_SourceLine);
 		CRdone=(m_SourceLine[old-1]=='\n');				// in case line ends with \n (as inside macros) 
@@ -210,9 +220,13 @@ void CListfile::Output()
 //--------------------------------------------------------
 // Memorize source line
 //--------------------------------------------------------
-void CListfile::SourceLine(STR line, int pass, STR macro)
+void CListfile::SourceLine(STR line, int pass, STR macro, int falseif)
 {
+	char buffer[10];
+
 	if(pass<2) return;
+	Output();											// issue previous line
+	if(falseif&&!m_ShowFalseif) return;
 	if(macro)
 	{
 		if(m_ShowMacro==0) return;						// don't show macros
@@ -221,9 +235,63 @@ void CListfile::SourceLine(STR line, int pass, STR macro)
 			(strcmp(macro,"PASSPARAM")==0)||(strcmp(macro,"GETRETVAL")==0)||(strcmp(macro,"PUTRETVAL")==0)||(strcmp(macro,"IMMEDATA")==0)) return;
 		else if(strncmp(macro,"$LOOP",5)==0) return;
 	}
-
-	Output();											// issue previous line
-	m_SourceLine=_strcata(m_SourceLine,line,1);			// append current line
+	if(g_Symbols.pSource)								// if source is a file
+	{
+		if(m_ShowLinenb)								// show source line number
+		{
+			sprintf(buffer," %04d%c",g_Symbols.pSource->m_LineNb,(char)'a'+g_Symbols.SourceNb-1);		// encode line number
+			m_SourceLine=_strcata(m_SourceLine,buffer,1);	// append it
+			if((g_Symbols.pSource->m_LineNb==1)&&(m_ShowFilename))	// first line, show filename
+			{
+				m_SourceLine=_strcata(m_SourceLine,">>>\"",1);	// append >>>" 				
+				m_SourceLine=_strcata(m_SourceLine,g_Symbols.pSource->m_Filename,1);	// append filename				
+				m_SourceLine=_strcata(m_SourceLine,"\" ",1);	// append quotemark	and endline			
+			}
+			else if(g_Symbols.pCurMacro)					// if inside a macro
+			{
+				if(m_SepM)									// macro separator
+				{
+					sprintf(buffer,"%c",m_SepM);			// encode macro separator
+					m_SourceLine=_strcata(m_SourceLine,buffer,1); // append it
+				}
+				if(m_ShowMacroline)
+				{
+					sprintf(buffer,"%04d",g_Symbols.pCurMacro->m_LineNb);
+					m_SourceLine=_strcata(m_SourceLine,buffer,1);	// append macro line number			
+				}
+				if(m_Sep4)									// line number separator specified
+				{
+					sprintf(buffer,"%c",m_Sep4);			// encode it
+					m_SourceLine=_strcata(m_SourceLine,buffer,1); // append it
+				}
+				if(m_ShowMacrofile&&g_Symbols.pCurMacro->m_LineNb==1)	// show macro source
+				{
+					m_SourceLine=_strcata(m_SourceLine,"-->\"",1);	// append >:>" 				
+					m_SourceLine=_strcata(m_SourceLine,g_Symbols.pCurMacro->m_Filename,1);	// append filename				
+					m_SourceLine=_strcata(m_SourceLine,"\":",1);	// append ":
+					sprintf(buffer,"%04d",g_Symbols.pCurMacro->m_FileLine);
+					m_SourceLine=_strcata(m_SourceLine,buffer,1);	// append source file line number			
+				}
+			}
+			else											// not in a macro
+			{
+				if(m_ShowMacroline)							// macro line numbers are shown
+				{
+					if(m_SepM)
+						m_SourceLine=_strcata(m_SourceLine,"     ",1); // 5 spaces to preserve alignment
+					else
+						m_SourceLine=_strcata(m_SourceLine,"    ",1); // 4 spaces if no separator
+				}
+				if(m_Sep4)									// separator specified
+				{
+					sprintf(buffer,"%c",m_Sep4);			// encode it
+					m_SourceLine=_strcata(m_SourceLine,buffer,1); // append it
+				}
+			}
+		}
+	}
+	if(m_ShowSource)
+		m_SourceLine=_strcata(m_SourceLine,line,1);			// append current line
 }
 
 //--------------------------------------------------------
@@ -234,9 +302,9 @@ void CListfile::CodeWord(int value, char tag, int indata)
 	char buffer[10];
 
 	if(m_ShowTag)
-		sprintf(buffer,"%c%04X%c",tag,value,m_Sep2);	// generate hex string with tag
+		sprintf(buffer,"%c%04X%c",tag,value&0xFFFF,m_Sep2);	// generate hex string with tag
 	else
-		sprintf(buffer,"%04X%c",value,m_Sep2);			// generate hex string without tag
+		sprintf(buffer,"%04X%c",value&0xFFFF,m_Sep2);	// generate hex string without tag
 	m_CodeLine=_strcata(m_CodeLine,buffer,1);			// append to current
 
 	m_Indata=indata;									// remember for address output
@@ -254,31 +322,31 @@ void CListfile::Address(int offset, int segment, int dataseg)
 	{
 	case 0:
 	case 1:
-		sprintf(buffer,"%04X%c",offset,m_Sep1);			// generate hex string for offset only
+		sprintf(buffer,"%04X%c",offset&0xFFFF,m_Sep1);		// generate hex string for offset only
 		size=4;
 		break;
 	case 2:
 	case 3:
 		if(m_Sep0)
 		{
-			sprintf(buffer,"%02X%c%04X%c",segment,m_Sep0,offset,m_Sep1);	// generate hex strings for segment (2 digits) and offset
+			sprintf(buffer,"%02X%c%04X%c",segment,m_Sep0,offset&0xFFFF,m_Sep1);	// generate hex strings for segment (2 digits) and offset
 			size=7;
 		}
 		else											// no segment-offset separator
 		{
-			sprintf(buffer,"%02X%04X%c",segment,offset,m_Sep1);	// generate hex strings for segment (2 digits) and offset
+			sprintf(buffer,"%02X%04X%c",segment,offset&0xFFFF,m_Sep1);	// generate hex strings for segment (2 digits) and offset
 			size=6;
 		}
 		break;
 	default:
 		if(m_Sep0)
 		{
-			sprintf(buffer,"%04X%c%04X%c",segment,m_Sep0,offset,m_Sep1);	// generate hex strings for segment and offset
+			sprintf(buffer,"%04X%c%04X%c",segment,m_Sep0,offset&0xFFFF,m_Sep1);	// generate hex strings for segment and offset
 			size=9;
 		}
 		else											// no segment-offset separator
 		{
-			sprintf(buffer,"%04X%04X%c",segment,offset,m_Sep1);	// generate hex strings for segment and offset
+			sprintf(buffer,"%04X%04X%c",segment,offset&0xFFFF,m_Sep1);	// generate hex strings for segment and offset
 			size=8;
 		}
 		break;
@@ -328,13 +396,18 @@ char* CListfile::_strcata(CSTR str1, CSTR str2, int del)
 //--------------------------------------------------------
 // Set output format, called externally
 //--------------------------------------------------------
-void CListfile::SetFormat(int show,int segsep, int addrseg, int addrsep, int code1, int code2, int code3, int codetag, int wordsep, int codesep,int source1,int source2, int source3, int sourcemac)
+void CListfile::SetFormat(int show,int segsep, int addrseg, int addrsep, int code1, int code2, int code3, int codetag, int wordsep, int codesep,int source1,int source2, int source3, int sourcemac, int sourcesep, int macrosep)
 {
 	if(show>=0)											// what to display
 	{
 		m_ShowAddress=((show&0x01)!=0);					// break down flag word
 		m_ShowCode=((show&0x02)!=0);
 		m_ShowSource=((show&0x04)!=0);
+		m_ShowFalseif=((show&0x08)!=0);
+		m_ShowLinenb=((show&0x10)!=0);
+		m_ShowFilename=((show&0x20)!=0);
+		m_ShowMacroline=((show&0x40)!=0);
+		m_ShowMacrofile=((show&0x80)!=0);
 	}
 
 	if(segsep>=0) m_Sep0=(char)segsep;					// segment-offset separator (0=none)
@@ -356,7 +429,8 @@ void CListfile::SetFormat(int show,int segsep, int addrseg, int addrsep, int cod
 	if((source2==0)||(source3==0)) m_ShowSource=0;		// size=0 means no source
 
 	if(sourcemac>=0) m_ShowMacro=sourcemac;				// show which macros
-
+	if(sourcesep>=0) m_Sep4=(char)sourcesep;			// separator at end of line number
+	if(macrosep>=0) m_SepM=(char)macrosep;				// separator between line number and macro line
 }
 
 
@@ -462,6 +536,8 @@ void CListfile::SymbolTable(STR* pLine, int subtable)
 
 	m_Demand=0;
 	m_Forbid=LF_PROC;									// preset filters to exclude procs
+	m_Select=0;
+	if(m_Selected) free(m_Selected);
 
 	start=subtable*NFIELDS;								// in case of a subtable
 	stop=start+NFIELDS;
@@ -643,7 +719,7 @@ void CListfile::SymbolTable(STR* pLine, int subtable)
 		}
 		else 
 		{
-			g_Log.Error("Unknown field name in TABLE or SUBTABLE",ERR_BENIGN);
+			g_Log.Error("Unknown field name in TABLE or SUBTABLE",ERR_BENIGN,1);
 			break;
 		}
 
@@ -753,6 +829,11 @@ void CListfile::OutputSymbol(CLabel* pLab, int subtable)
 	stop=start+NFIELDS;
 	if(!subtable)
 	{
+		if(m_Select&&m_Selected)						// selection by name requested
+		{
+			if((m_Select==1)&&(strstr(pLab->m_Name,m_Selected)==NULL)) return;	// no partial match
+			else if((m_Select==2)&&(strcmp(pLab->m_Name,m_Selected)!=0)) return;	// no complete match
+		}
 		if(m_Demand&&((m_Demand&pLab->m_Flags)==0)) return;	// check filters
 		if(m_Forbid&&((m_Forbid&pLab->m_Flags)!=0)) return;
 	}
@@ -922,6 +1003,8 @@ void CListfile::ProcTable(STR* pLine, int subtable)
 
 	start=subtable*NFIELDS;								// in case of a subtable
 	stop=start+NFIELDS;
+	m_Select=0;
+	if(m_Selected) free(m_Selected);
 
 	m_Demand=LF_PROC;
 	m_Forbid=0;											// preset filters to accept only procs
@@ -1127,7 +1210,7 @@ void CListfile::ProcTable(STR* pLine, int subtable)
 		}
 		else 
 		{
-			g_Log.Error("Unknown field name in TABLE or SUBTABLE",ERR_BENIGN);
+			g_Log.Error("Unknown field name in TABLE or SUBTABLE",ERR_BENIGN,1);
 			break;
 		}
 
@@ -1240,6 +1323,11 @@ void CListfile::OutputProc(CLabel* pLab, int subtable)
 
 	if(!subtable)
 	{
+		if(m_Select&&m_Selected)						// selection by name requested
+		{
+			if((m_Select==1)&&(strstr(pLab->m_Name,m_Selected)==NULL)) return;	// no partial match
+			else if((m_Select==2)&&(strcmp(pLab->m_Name,m_Selected)!=0)) return;	// no complete match
+		}
 		if(m_Demand&&((m_Demand&pLab->m_Flags)==0)) return;	// check filters
 		if(m_Forbid&&((m_Forbid&pLab->m_Flags)!=0)) return;
 	}
@@ -1422,6 +1510,8 @@ void CListfile::ClassTable(STR* pLine)
 	STR	DefHeader="Name      |Longname             Size Val  Baseclass  Segment    Flags    Mb Pr Im Fr \n";
 
 	m_Demand=m_Forbid=0;								// reset filters
+	m_Select=0;
+	if(m_Selected) free(m_Selected);
 
 	// Grab field names and characteristics
 
@@ -1632,7 +1722,7 @@ void CListfile::ClassTable(STR* pLine)
 		}
 		else 
 		{
-			g_Log.Error("Unknown field name in TABLE or SUBTABLE",ERR_BENIGN);
+			g_Log.Error("Unknown field name in TABLE or SUBTABLE",ERR_BENIGN,1);
 			break;
 		}
 
@@ -1736,6 +1826,12 @@ void CListfile::OutputClass(CLabel* pLab)
 	STR Valid = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_$";	// valid label characters
 
 	if((pLab->m_Flags&LF_CLASS)==0) return;				// not a class
+	if(m_Select&&m_Selected)							// selection by name requested
+	{
+		if((m_Select==1)&&(strstr(pLab->m_Name,m_Selected)==NULL)) return;	// no partial match
+		else if((m_Select==2)&&(strcmp(pLab->m_Name,m_Selected)!=0)) return;	// no complete match
+	}
+
 	if(m_Demand&&((m_Demand&pLab->m_Flags)==0)) return;	// check filters
 	if(m_Forbid&&((m_Forbid&pLab->m_Flags)!=0)) return;
 	pClass=(CClass*)pLab;
@@ -1953,6 +2049,8 @@ void CListfile::MacroTable(STR* pLine,int subtable)
 
 	start=subtable*NFIELDS;								// in case of a subtable
 	stop=start+NFIELDS;
+	m_Select=0;
+	if(m_Selected) free(m_Selected);
 	
 	// Grab field names and characteristics
 
@@ -2103,7 +2201,7 @@ void CListfile::MacroTable(STR* pLine,int subtable)
 		}
 		else 
 		{
-			g_Log.Error("Unknown field name in TABLE or SUBTABLE",ERR_BENIGN);
+			g_Log.Error("Unknown field name in TABLE or SUBTABLE",ERR_BENIGN,1);
 			break;
 		}
 
@@ -2207,6 +2305,12 @@ void CListfile::OutputMacro(CMacro* pMac, int subtable)
 	char buf[20];
 	char* ptr;
 	STR Valid = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_$";	// valid label characters
+
+	if(m_Select&&m_Selected&&(subtable==0))					// selection by name requested
+	{
+		if((m_Select==1)&&(strstr(pMac->m_Name,m_Selected)==NULL)) return;	// no partial match
+		else if((m_Select==2)&&(strcmp(pMac->m_Name,m_Selected)!=0)) return;	// no complete match
+	}
 
 	start=subtable*NFIELDS;								// in case of a subtable
 	stop=start+NFIELDS;
@@ -2372,6 +2476,8 @@ void CListfile::SegmentTable(STR* pLine)
 	STR	DefHeader="Name      |Nb Type Size PC   Flags    Dataseg    Nobj \n";
 
 	m_Demand=m_Forbid=0;								// reset filters
+	m_Select=0;
+	if(m_Selected) free(m_Selected);
 
 	// Grab field names and characteristics
 
@@ -2534,7 +2640,7 @@ void CListfile::SegmentTable(STR* pLine)
 		}
 		else 
 		{
-			g_Log.Error("Unknown field name in TABLE or SUBTABLE",ERR_BENIGN);
+			g_Log.Error("Unknown field name in TABLE or SUBTABLE",ERR_BENIGN,1);
 			break;
 		}
 
@@ -2631,13 +2737,18 @@ void CListfile::OutputSegment(CSegment* pSeg)
 	CChain* pChain;
 	STR Valid = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_$";	// valid label characters
 
+	if(m_Select&&m_Selected)							// selection by name requested
+	{
+		if((m_Select==1)&&(strstr(pSeg->m_Name,m_Selected)==NULL)) return;	// no partial match
+		else if((m_Select==2)&&(strcmp(pSeg->m_Name,m_Selected)!=0)) return;	// no complete match
+	}
+
 	if(m_Demand&&((m_Demand&pSeg->m_Flags)==0)) return;
 	if(m_Forbid&&((m_Forbid&pSeg->m_Flags)!=0)) return;
 
 	for(i=0;i<NFIELDS;i++)
 	{
 		if(m_Order[i]==ST_NONE) break;					// no more
-
 		size=m_Size[i];
 		if(size>80) size=80;							// safety checks
 		if(size<-80) size=-80;				
@@ -2762,14 +2873,16 @@ void CListfile::TypeTable(STR* pLine)
 	char border=' ';
 	int i,j,Pass=2,size,minsize;
 	CValue val;
-	STR Fields[]={"","Name","Size","Align","Demand","Forbid","Allow","Dim","Min","Max","Step","Mb","",""};
+	STR Fields[]={"","Name","Size","Align","Flags","Demand","Forbid","Allow","Dim","Min","Max","Step","Mb","",""};
 	char Buf[80];
 	char* ptr=Buf;
-	int DefOrder[]={DT_NAME,DT_SIZE,DT_ALIGN,DT_DEMAND,DT_FORBID,DT_ALLOW,DT_DIMS,DT_MIN,DT_MAX,DT_STEP,DT_NMEMBERS,DT_NONE};
-	int DefSizes[]={10,4,4,8,8,8,4,4,4,4,2,0};
-	STR	DefHeader="Name      |Size Algn Demand   Forbid   Allow    Dims Min  Max  Step Mb \n";
+	int DefOrder[]={DT_NAME,DT_SIZE,DT_ALIGN,DT_FLAGS,DT_DEMAND,DT_FORBID,DT_ALLOW,DT_DIMS,DT_MIN,DT_MAX,DT_STEP,DT_NMEMBERS,DT_NONE};
+	int DefSizes[]={10,4,8,8,8,8,4,4,4,4,2,0};
+	STR	DefHeader="Name      |Size Algn Flags    Demand   Forbid   Allow    Dims Min  Max  Step Mb \n";
 
 	m_Demand=m_Forbid=0;								// reset filters
+	m_Select=0;
+	if(m_Selected) free(m_Selected);
 
 	// Grab field names and characteristics
 
@@ -2797,6 +2910,14 @@ void CListfile::TypeTable(STR* pLine)
 		{
 			m_Order[i]=DT_ALIGN;
 			val=GetModifier(pLine,4);					
+			m_Size[i]=val.Value;							
+			m_Pad[i]=(char)val.Flags&0x7F;
+			m_Sep[i]=(char)(val.Flags>>8)&0x7F;
+		}
+		else if(strcmp(s,"FLAGS")==0)					// flags
+		{
+			m_Order[i]=DT_FLAGS;
+			val=GetModifier(pLine,8);					
 			m_Size[i]=val.Value;							
 			m_Pad[i]=(char)val.Flags&0x7F;
 			m_Sep[i]=(char)(val.Flags>>8)&0x7F;
@@ -2956,7 +3077,7 @@ void CListfile::TypeTable(STR* pLine)
 		}
 		else 
 		{
-			g_Log.Error("Unknown field name in TABLE or SUBTABLE",ERR_BENIGN);
+			g_Log.Error("Unknown field name in TABLE or SUBTABLE",ERR_BENIGN,1);
 			break;
 		}
 
@@ -3054,6 +3175,11 @@ void CListfile::OutputType(CType* pType)
 
 	if(m_Demand&&((m_Demand&pType->m_Demand)==0)) return;
 	if(m_Forbid&&((m_Forbid&pType->m_Demand)!=0)) return;
+	if(m_Select&&m_Selected)						// selection by name requested
+	{
+		if((m_Select==1)&&(strstr(pType->m_Name,m_Selected)==NULL)) return;	// no partial match
+		else if((m_Select==2)&&(strcmp(pType->m_Name,m_Selected)!=0)) return;	// no complete match
+	}
 
 	for(i=0;i<NFIELDS;i++)
 	{
@@ -3089,6 +3215,10 @@ void CListfile::OutputType(CType* pType)
 			break;
 		case DT_ALIGN:									// alignment
 			sprintf(buf,"%04X%c",pType->m_Align,m_Sep[i]);
+			m_File.write(buf,strlen(buf));
+			break;
+		case DT_FLAGS:									// compatibility flags
+			sprintf(buf,"%08X%c",pType->m_Compat,m_Sep[i]);
 			m_File.write(buf,strlen(buf));
 			break;
 		case DT_DEMAND:									// mandatory flags
@@ -3189,6 +3319,9 @@ void CListfile::CalltypeTable(STR* pLine)
 	int DefOrder[]={TT_NAME,TT_NCALLERS,TT_NPROLOGS,TT_NEPILOGS,TT_NONE};
 	int DefSizes[]={15,2,2,2,0};
 	STR	DefHeader="Name           |nC nP nE \n";
+
+	m_Select=0;
+	if(m_Selected) free(m_Selected);
 
 	// Grab field names and characteristics
 
@@ -3315,7 +3448,7 @@ void CListfile::CalltypeTable(STR* pLine)
 		}
 		else 
 		{
-			g_Log.Error("Unknown field name in TABLE or SUBTABLE",ERR_BENIGN);
+			g_Log.Error("Unknown field name in TABLE or SUBTABLE",ERR_BENIGN,1);
 			break;
 		}
 
@@ -3411,6 +3544,12 @@ void CListfile::OutputCalltype(CCalltype* pType)
 	STR Valid = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_$";	// valid label characters
 	CMacro* pMac;
 	
+	if(m_Select&&m_Selected)							// selection by name requested
+	{
+		if((m_Select==1)&&(strstr(pType->m_Name,m_Selected)==NULL)) return;	// no partial match
+		else if((m_Select==2)&&(strcmp(pType->m_Name,m_Selected)!=0)) return;	// no complete match
+	}
+
 	for(i=0;i<NFIELDS;i++)
 	{
 		if(m_Order[i]==LT_NONE) break;					// no more
@@ -3530,9 +3669,9 @@ void CListfile::OutputCalltype(CCalltype* pType)
 }
 
 //--------------------------------------------------------
-// Output alias table
+// Output alias table or string table
 //--------------------------------------------------------
-void CListfile::AliasTable(STR* pLine)
+void CListfile::AliasTable(STR* pLine, int table)
 {
 	STR s;
 	STR Header=NULL;
@@ -3548,6 +3687,9 @@ void CListfile::AliasTable(STR* pLine)
 	int DefOrder[]={AT_NAME,AT_VALUE,AT_NONE};
 	int DefSizes[]={10,20};
 	STR	DefHeader="Name      |Value                 \n";
+
+	m_Select=0;
+	if(m_Selected) free(m_Selected);
 
 	// Grab field names and characteristics
 
@@ -3588,6 +3730,19 @@ void CListfile::AliasTable(STR* pLine)
 			free(s);
 			s=GrabLabel(pLine);							// grab next field name
 			continue;									// skip the rest
+		}
+		else if(strcmp(s,"SELECT")==0)					// pass number
+		{
+			i--;										// this does not count as a field
+			if(**pLine=='(') (*pLine)++;				// skip the comma
+			if(**pLine=='\'')							// single quotes mean partial match
+				m_Select=1;
+			else if(**pLine=='"')						// double quotes mean perfect match
+				m_Select=2;
+			m_Selected=GrabString(pLine,1);				// grab quoted string
+			SkipSeps(pLine," \t)");
+			free(s);
+			s=GrabLabel(pLine);							// grab next field name
 		}
 		else if(strcmp(s,"HEADER")==0)					// header options
 		{
@@ -3634,7 +3789,7 @@ void CListfile::AliasTable(STR* pLine)
 		}
 		else 
 		{
-			g_Log.Error("Unknown field name in TABLE or SUBTABLE",ERR_BENIGN);
+			g_Log.Error("Unknown field name in TABLE or SUBTABLE",ERR_BENIGN,1);
 			break;
 		}
 
@@ -3709,7 +3864,10 @@ void CListfile::AliasTable(STR* pLine)
 			for(i=0;i<size;i++) m_File.put(underline);	// underline header
 			m_File.put('\n');
 		}
-		g_Symbols.Aliases.TravelTree(OutputItem,(CAVLnode*)TREE_ROOT,8);		// output all aliases in tree
+		if(table==0)
+			g_Symbols.Aliases.TravelTree(OutputItem,(CAVLnode*)TREE_ROOT,8);		// output all aliases in tree
+		else
+			g_Symbols.Strings.TravelTree(OutputItem,(CAVLnode*)TREE_ROOT,8);		// output all strings, same format
 		if(border>' ')									// lower border
 		{
 			for(i=0;i<size;i++) m_File.put(border);		// output border char repeatedly
@@ -3728,6 +3886,12 @@ void CListfile::OutputAlias(STR Name, STR Value)
 	int i,j,size,minsize;
 	STR Valid = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_$";	// valid label characters
 	
+	if(m_Select&&m_Selected)							// selection by name requested
+	{
+		if((m_Select==1)&&(strstr(Name,m_Selected)==NULL)) return;	// no partial match
+		else if((m_Select==2)&&(strcmp(Name,m_Selected)!=0)) return;	// no complete match
+	}
+
 	for(i=0;i<NFIELDS;i++)
 	{
 		if(m_Order[i]==LT_NONE) break;					// no more

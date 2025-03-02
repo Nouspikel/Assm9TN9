@@ -96,6 +96,8 @@ CMacro::CMacro()
 	m_pNext=NULL;
 	m_Type=0;
 	m_LineNb=0;
+	m_Filename=NULL;
+	m_FileLine=0;
 	for(int i=0;i<=35;i++)
 	{
 		m_Param[i]=NULL;							// in case it will be reused
@@ -118,6 +120,8 @@ CMacro::CMacro(CMacro* pMac)
 	m_Invocations=0;
 	m_pNext=NULL;
 	m_LineNb=0;
+	m_Filename=NULL;
+	m_FileLine=0;
 	m_Type=pMac->m_Type;
 	for(i=0;i<=35;i++)
 	{
@@ -145,7 +149,8 @@ CMacro::CMacro(CMacro* pMac)
 //----------------------------------------------------------------------------------
 CMacro::~CMacro()
 {
-	if(m_Name) free(m_Name);							// free name							
+	if(m_Name) free(m_Name);							// free name
+	if(m_Filename) free(m_Filename);
 	Reset(3);											// free all strings that were used											
 
 }
@@ -186,7 +191,7 @@ void CMacro::Reset(int what)
 //----------------------------------------------------------------------------------
 // Macro declaration line
 //----------------------------------------------------------------------------------
-int CMacro::Declare(STR name, STR params)
+int CMacro::Declare(STR name, STR params, STR filename, int linenb)
 {
 	int i=0,j=1,p,req,greedy,min=0,max;
 	char sep=',',quote;
@@ -195,6 +200,9 @@ int CMacro::Declare(STR name, STR params)
 
 	m_Name=_strdup(name);								// set name
 	m_MinPar=m_MaxPar=m_Greedy=0;						// no parameters yet
+	if((filename)&&(m_Filename==NULL))
+		m_Filename=_strdup(filename);
+	m_FileLine=linenb;
 
 	if((!params)||(*params==0))							// no parameters
 		return 0;
@@ -222,7 +230,7 @@ int CMacro::Declare(STR name, STR params)
 			}
 			if(strchr("123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",*params)==NULL)		// get 1-char name
 			{
-				g_Log.Error("Illegal parameter name",ERR_MISCODE);
+				g_Log.Error("Illegal parameter name",ERR_MISCODE,1);
 				params++;								// skip it
 				continue;								// next one (assuming nothing else is provided)
 			}
@@ -262,13 +270,13 @@ int CMacro::Declare(STR name, STR params)
 				case '\'':
 					break;
 				default:									// illegal 
-					g_Log.Error("Illegal delimiter for default parameter list",ERR_ENDLINE);
+					g_Log.Error("Illegal delimiter for default parameter list",ERR_ENDLINE,1);
 					return 2;							// error
 				}
 				params++;								// skip the initial quote mark
 				temp=strchr(params,quote);				// find next end of quoted string
 				if(temp==NULL)
-					g_Log.Error("End delimiter not found in default parameter string",ERR_ENDLINE);
+					g_Log.Error("End delimiter not found in default parameter string",ERR_ENDLINE,1);
 				*temp=0;								// insert end mark
 				m_Default[p]=_strdup(params);			// grab default
 				params=temp+1;							// skips the default
@@ -352,7 +360,7 @@ int CMacro::Declare(STR name, STR params)
 			case '\'':
 				break;
 			default:									// illegal
-				g_Log.Error("Illegal delimiter in default parameter list",ERR_WARNING);
+				g_Log.Error("Illegal delimiter in default parameter list",ERR_WARNING,1);
 				return 2;
 			}
 			params++;									// skip the initial quote mark
@@ -394,7 +402,7 @@ int CMacro::Declare(STR name, STR params)
 				}
 				else
 				{
-					g_Log.Error("No matching delimiter in default parameter list",ERR_MISCODE);
+					g_Log.Error("No matching delimiter in default parameter list",ERR_MISCODE,1);
 					break;
 				}
 			} // end optional param loop
@@ -450,7 +458,7 @@ int CMacro::Invoke(STR label, STR params)
 		}
 		if(n>m_MaxPar)
 		{
-			g_Log.Error("Too many macro parameters",ERR_WARNING);
+			g_Log.Error("Too many macro parameters",ERR_WARNING,1);
 		}
 	}
 
@@ -472,7 +480,7 @@ int CMacro::Invoke(STR label, STR params)
 			}
 			if((m_Default[i])&&(!*m_Default[i]))		// required and no default provided
 			{
-				g_Log.Error("Mandatory macro parameter missing",ERR_ENDLINE);	// error: missing parameter upon macro invocation
+				g_Log.Error("Mandatory macro parameter missing",ERR_ENDLINE,1);	// error: missing parameter upon macro invocation
 				return 1;								// abort with error
 			}
 			else if(m_Default[i])
@@ -572,7 +580,7 @@ STR CMacro::NextLine()
 		}
 		else if(!strchr("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",ptr[1]))
 		{
-			g_Log.Error("Illegal parameter % name in macro body",ERR_ENDLINE);
+			g_Log.Error("Illegal parameter % name in macro body",ERR_ENDLINE,1);
 			break;
 		}
 		else

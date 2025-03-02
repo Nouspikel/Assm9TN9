@@ -40,6 +40,7 @@ CSymbols::CSymbols()
 	Pass=1;
 	isLocal=0;
 	CurFlags=0;
+	SourceNb=0;
 }
 
 //--------------------------------------------------------
@@ -48,6 +49,8 @@ CSymbols::CSymbols()
 void CSymbols::Init()
 {
 	CType* pType;
+	CLabel* pLabel;
+	CSegment* pSeg;	
 
 	Labels.TravelTree(DeleteLabel);							// in case we reset: destroy existing tables
 	Types.TravelTree(DeleteType);
@@ -56,14 +59,9 @@ void CSymbols::Init()
 	Labels.destroy((CAVLnode*)TREE_ROOT);	
 	Types.destroy((CAVLnode*)TREE_ROOT);
 	Segments.destroy((CAVLnode*)TREE_ROOT);
-
-
-	pType=new CType("PROC",2,2);							// create default data types	
-	Types.insert(pType->m_Name,(PTR)pType);
-	
-	CSegment* pSeg;											// create default segments
-
-	pPSEG=pCurSeg=pSeg=new CSegment("$PSEG",SF_PSEG,SN_PSEG);
+	Strings.TravelTree(DeleteString);
+										
+	pPSEG=pCurSeg=pSeg=new CSegment("$PSEG",SF_PSEG,SN_PSEG);	// create default segments
 	Segments.insert(pSeg->m_Name,(PTR)pSeg);
 	pSeg=new CSegment("$DATA",SF_DSEG,SN_DATA);
 	Segments.insert(pSeg->m_Name,(PTR)pSeg);
@@ -71,6 +69,15 @@ void CSymbols::Init()
 	Segments.insert(pSeg->m_Name,(PTR)pSeg);
 	pSeg=new CSegment("$AORG",SF_AORG,SN_AORG);
 	Segments.insert(pSeg->m_Name,(PTR)pSeg);
+	
+	pType=new CType("PROC",2,2);							// create PROC type	
+	Types.insert(pType->m_Name,(PTR)pType);
+	pType=new CType("INTERNAL",2,2);						// special type	for A$$M
+	Types.insert(pType->m_Name,(PTR)pType);
+	m_pAssm=new CLabel("A$$M",0,pPSEG,pType);				// create A$$M label
+	Labels.insert("A$$M",(PTR)m_pAssm);						// register it
+	pLabel=new CLabel("$PASS",1,NULL,pType);					// create members
+	m_pAssm->m_pMembers=CChain::Add(pLabel,m_pAssm->m_pMembers,-1);  // add at end of chain
 
 	Pass=1;
 	CurLine=NULL;
@@ -88,24 +95,24 @@ void CSymbols::IsInit()
 	if(m_Initialized!=0) return;
 
     // Create default aliases
-	STR Aliasnames[]={"NOP","R0","R1","R10","R11","R12","R13","R14","R15","R2","R3","R4","R5","R6","R7","R8","R9","RT","TEXT"};
-	STR Aliasvals[]={"DATA >1000","0","1","10","11","12","13","14","15","2","3","4","5","6","7","8","9","DATA >045B","CHAR[]"};
+	STR Aliasnames[]={"NOP","R0","R1","R10","R11","R12","R13","R14","R15","R2","R3","R4","R5","R6","R7","R8","R9","RT"};
+	STR Aliasvals[]={"CTE DATA >1000","0","1","10","11","12","13","14","15","2","3","4","5","6","7","8","9","B *11"};
 
 	Aliases.create_balanced((STR*)&Aliasnames,(PTR*)&Aliasvals,0,16);
 
 	// Create default data types
 	CType* pType;
-	pType=new CType("DATA",2,2,0,0,0xFFFF);
+	pType=new CType("DATA",2,2,0,0,0,0xFFFF);
 	Types.insert(pType->m_Name,(PTR)pType);
-	pType=new CType("BYTE",1,1,0,0,0xFFFF);
+	pType=new CType("BYTE",1,1,0,0,0,0xFFFF);
 	Types.insert(pType->m_Name,(PTR)pType);
-	pType=new CType("TEXT",0,1,TF_TEXT,TF_NUM);
+	pType=new CType("TEXT",0,1,TF_TEXT,TF_TEXT,TF_NUM);
 	Types.insert(pType->m_Name,(PTR)pType);
-	pType=new CType("CHAR",1,1,TF_TEXT,TF_NUM);
+	pType=new CType("CHAR",1,1,TF_TEXT,TF_TEXT,TF_NUM);
 	Types.insert(pType->m_Name,(PTR)pType);
-	pType=new CType("WORD",2,2,TF_NUM,TF_SIGNED|TF_TEXT);
+	pType=new CType("WORD",2,2,TF_NUM,TF_NUM,TF_SIGNED|TF_TEXT);
 	Types.insert(pType->m_Name,(PTR)pType);
-	pType=new CType("INT",2,2,TF_NUM|TF_SIGNED,TF_TEXT);
+	pType=new CType("INT",2,2,TF_NUM|TF_SIGNED,TF_NUM|TF_SIGNED,TF_TEXT);
 	Types.insert(pType->m_Name,(PTR)pType);
 
 	m_Initialized=1;										// don't do it again
@@ -120,6 +127,7 @@ CSymbols::~CSymbols()
 	Labels.TravelTree(DeleteLabel);
 	Types.TravelTree(DeleteType);
 	Segments.TravelTree(DeleteSegment);
+	Strings.TravelTree(DeleteString);
 }
 
 
@@ -159,6 +167,11 @@ void CSymbols::DeleteSegment(CAVLnode* pNode, int i)
 	if(pNode->payload)
 		delete (CSegment*)(pNode->payload);					// delete segment object
 }
+void CSymbols::DeleteString(CAVLnode* pNode, int i)
+{
+	if(pNode->payload)
+		free((STR)(pNode->payload));						// delete string
+}
 void CSymbols::ResetCalltype(CAVLnode* pNode, int i)
 {
 	CMacro* pMac;
@@ -187,9 +200,9 @@ void CSymbols::FixRef()
 }
 
 //--------------------------------------------------------
-// Modify label name with scope (:classname@procname%macronumber%invocation"segment/namespace/hierarchy)
+// Modify label name with scope (:classname@procname%macronumber%invocation#segment/namespace/hierarchy)
 //--------------------------------------------------------
-STR CSymbols::ScopeLabel(STR name, int what)				// what flag: 0x01=class, 0x02=proc, 0x04=macro, 0x08=local, 0x10=global
+STR CSymbols::ScopeLabel(STR name, int what, int invar)		// what flag: 0x01=class, 0x02=proc, 0x04=macro, 0x08=local, 0x10=global
 {
 	STR s=NULL;
 	char buf[6];
@@ -225,14 +238,22 @@ STR CSymbols::ScopeLabel(STR name, int what)				// what flag: 0x01=class, 0x02=p
 		s=_strcata(s,buf,1);								// label%macroname%invocation or label@proc%macroname%invocation
 	}
 
-	if((CurNamespace)&&(CurNamespace[0])&&!(what&0x18))		// there is a namespace, neither global or local is forced
+	if((CurNamespace)&&(CurNamespace[0])&&!(what&0x18))		// there is a namespace, neither global or local is forced (local namespaces begin with #segname)
 	{
 		s=_strcata(s,CurNamespace,1);						// append namespace
 	}
-	else if((pCurSeg)&&(!pCurProc)&&(!pCurClass)&&((what&0x08)||(isLocal&&((what&0x10)==0))))	// append code segment name
+	else
 	{
-		s=_strcata(s,"#",1);
-		s=_strcata(s,pCurSeg->m_Name,1);
+		if((pCurSeg)&&(!pCurProc)&&(!pCurClass)&&((what&0x08)||(isLocal&&((what&0x10)==0))))	// local: append code segment name
+		{
+			s=_strcata(s,"#",1);
+			s=_strcata(s,pCurSeg->m_Name,1);
+		}
+		if(invar&&pCurSeg&&pCurSeg->m_pDataseg&&(pCurSeg->m_pDataseg->m_Flags&SF_LOCAL))	// local data segment
+		{
+			s=_strcata(s,"#",1);
+			s=_strcata(s,pCurSeg->m_pDataseg->m_Name,1);	// append #datasegname
+		}
 	}
 
 	return s;
@@ -243,15 +264,17 @@ STR CSymbols::ScopeLabel(STR name, int what)				// what flag: 0x01=class, 0x02=p
 //--------------------------------------------------------
 CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 {
+	STR s=NULL;
 	STR s1=NULL;
 	STR s2=NULL;
 	STR s3=NULL;
 	STR s4=NULL;
-	STR s=NULL;
+	STR s5=NULL;
 	STR p;
 	STR p2;
 	char buf[6];
 	STR clname=NULL;
+	STR clname2=NULL;
 	STR member=NULL;
 	CAVLnode* pNode=NULL;
 	CLabel* pLabel=NULL;
@@ -262,7 +285,7 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 	
 	// Class name provided in label name
 
-	if((Scope<2)&&(p=strchr(Name,':')))						// label:classname or label:classname@proc syntax
+	if((Scope<2)&&(p=strchr(Name,':')))						// label:classname or label:classname@proc syntax (possibly :classname#segmentname)
 	{
 		if(strchr(Name,'%'))	return NULL;				// cannot be a macro label
 		
@@ -271,32 +294,61 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 		if((p2=strchr(p,'@')))								// is proc name provided ?
 		{
 			clname=_strclip(p,p2);							// yes: isolate class name
+			if(pCurSeg)										
+			{
+				clname2=strdup(clname);
+				clname2=_strcata(clname2,"#",1);			// append #segmentname
+				clname2=_strcata(clname2,pCurSeg->m_Name,1);		
+			}
 			p2++;											// skip the @ sign
 			pProc=(CProc*)FindMember(p2,clname,NULL,LF_PUBLIC|LF_PROTECTED);			// see if proc is a class member
-			if((pProc==NULL)||((pProc->m_Flags&LF_PROC)==0))	// proc not found
+			if((pProc==NULL)||(pProc==(CProc*)0x0001)||((pProc->m_Flags&LF_PROC)==0))	// proc not found (or protected or not a proc)
 			{
-				if(clname) free(clname);
-				if(member) free(member);
-				return NULL;
-			}
-			else if(pProc->m_Flags&LF_PROTECTED)			// protected proc ok if current class is equal or derived from specified class
-			{
-				if((pCurClass==NULL)||(pCurClass->FindBaseclass(p)==NULL))
+				if(clname2)								
+					pProc=(CProc*)FindMember(p2,clname2,NULL,LF_PUBLIC|LF_PROTECTED);		// try with segment name	
+				if((pProc==NULL)||(pProc==(CProc*)0x0001)||((pProc->m_Flags&LF_PROC)==0))	// still not found
 				{
 					if(clname) free(clname);
+					if(clname2) free(clname2);
 					if(member) free(member);
-					return NULL;
+					return NULL;							// not found
+				}
+			}
+			
+			if(pProc->m_Flags&LF_PROTECTED)					// protected proc
+			{
+				if((pCurClass==NULL)||(pCurClass->FindBaseclass(p)==NULL)) // ok if current class is equal or derived from specified class
+				{
+					if(clname) free(clname);
+					if(clname2) free(clname2);
+					if(member) free(member);
+					return NULL;							// pretend it wasn't found
 				}
 			}
 		}
-		else clname=_strdup(p);
+		else clname=_strdup(p);								// class name but no @proc
 
 		if(pCurClass&&(pCurClass->FindBaseclass(clname)!=NULL))	// current class is derived from specified one 
 			pLabel=FindMember(member,clname,p2,LF_PUBLIC|LF_PROTECTED);		// find in class or base classes
 		else
-			pLabel=FindMember(member,clname,p2,LF_PUBLIC);		// only public members allowed
+			pLabel=FindMember(member,clname,p2,LF_PUBLIC);	// otherwise only public members allowed
+
+		if((!pLabel)&&(pCurSeg)&&(pCurSeg->m_Flags&SF_LOCAL))	// not found, but we're in a local segment
+		{ 
+			if(clname2) free(clname2);
+			clname2=strdup(clname);
+			clname2=_strcata(clname2,"#",1);					// append #segmentname
+			clname2=_strcata(clname2,pCurSeg->m_Name,1);		
+			if(pCurClass&&(pCurClass->FindBaseclass(clname2)!=NULL))	// try again
+				pLabel=FindMember(member,clname2,p2,LF_PUBLIC|LF_PROTECTED);		
+			else
+				pLabel=FindMember(member,clname2,p2,LF_PUBLIC);	
+		}
+		
 		if(clname) free(clname);
+		if(clname2) free(clname2);
 		if(member) free(member);
+		if(pLabel==(CLabel*)0x0001) return NULL;			// protection issues: pretend it wasn't found
 		return pLabel;	
 	}
 
@@ -341,15 +393,23 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 
 		if((!pLabel)&&(pCurSeg))							// if current segment exists
 		{
+			if(s) s5=strdup(s);								// save for later
 			s=_strcata(s,"#",1);
-			s=_strcata(s,pCurSeg->m_Name,1);				// try all syntaxes with #segment namespace
+			s=_strcata(s,pCurSeg->m_Name,1);				// try all syntaxes with #segment/nested/name/space
 			pLabel=SearchNamespace(s,s1,s2,s3,s4,Name,Scope,pClass);
 			if((!pLabel)&&(pCurSeg->m_pDataseg))			// ditto with associated data segment, if any
 			{
-				s=_strcata(s,"#",1);
+				s=_strcata(s,"#",1);						// #codeseg#dataseg syntax
 				s=_strcata(s,pCurSeg->m_pDataseg->m_Name,1);
 				pLabel=SearchNamespace(s,s1,s2,s3,s4,Name,Scope,pClass);
 			}
+			if((!pLabel)&&(pCurSeg->m_pDataseg))			// try local dataseg and global segment
+			{
+				s5=_strcata(s5,"#",1);						// #codeseg#dataseg syntax
+				s5=_strcata(s5,pCurSeg->m_pDataseg->m_Name,1);
+				pLabel=SearchNamespace(s5,s1,s2,s3,s4,Name,Scope,pClass);
+			}
+			if(s5) free(s5);
 		}
 
 		if((!pLabel)&&(g_Symbols.pUsing))					// if namespaces were specified with USING
@@ -361,7 +421,7 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 			}
 		}
 
-		if(!pLabel)											// try withough namspace
+		if(!pLabel)											// try withough namespace
 		{
 			pLabel=SearchNamespace(NULL,s1,s2,s3,s4,Name,Scope,pClass);
 		}
@@ -372,6 +432,7 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 		if(s4) free(s4);
 		if(s) free(s);
 	}
+	if(pLabel==(CLabel*)0x0001) return NULL;				// protection error
 
 	// No scope specifier (or found above)
 
@@ -582,7 +643,9 @@ STR CSymbols::PrevAnonym()
 void CSymbols::SetPass(int pass)
 {
 	Pass=pass;												// set pass number
-	m_LastAnon=1;											// reset anonymous label #
+	m_pAssm->m_pMembers->m_pLabel->m_Value=pass;			// ditto in A$$M label
+	m_LastAnon=0;											// reset anonymous label #
+	SourceNb=0;												// reset source file number
 	Segments.TravelTree(ResetPC);							// reset segment PC
 	Macros.TravelTree(ResetMacro);							// reset macro invocation counter
 	Calltypes.TravelTree(ResetCalltype);					// reset macro invocation counter inside call typedef
@@ -630,8 +693,7 @@ CLabel* CSymbols::FindMember(STR member, STR classname, STR procname, int flags)
 				if((g_Symbols.pCurProc==NULL)||(g_Symbols.pCurClass==NULL)||((g_Symbols.pCurClass!=pClass)&&(!pClass->IsFriend(g_Symbols.pCurProc->m_Name))))
 				{
 					g_Log.Error("Accessing PROTECTED or PRIVATE member not allowed",ERR_WARNING);
-					pLab=NULL;									// no: forget it
-					continue;
+					return (CLabel*)0x0001;					// return error
 				}
 			}
 			if(pLab->m_Flags&(LF_REF|LF_SREF))				// ref label

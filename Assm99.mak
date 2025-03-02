@@ -452,6 +452,7 @@ DEP_CPP_SCRIP=\
 	".\Defines.h"\
 	".\Engine.h"\
 	".\Labels.h"\
+	".\Listfile.h"\
 	".\Logfile.h"\
 	".\Macros.h"\
 	".\Objectfile.h"\

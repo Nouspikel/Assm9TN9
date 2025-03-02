@@ -26,11 +26,13 @@ public:
 	STR m_Name;							// macro name
 	int m_LineNb;						// line counter
 	CMacro* m_pNext;					// for chains in CALLDEF
+	STR m_Filename;						// name of source file
+	int m_FileLine;						// line number in source file
 
 	CMacro();							// default constructor
 	CMacro(CMacro* pMac);				// copy constructor
 	~CMacro();							// destructor
-	int Declare(STR name, STR params);	// macro declaration
+	int Declare(STR name, STR params, STR filename=NULL, int linenb=0);	// macro declaration
 	STR AppendLine(CSTR line);			// add line to body
 	int Invoke(STR label, STR params);	// initial invocation
 	STR NextLine();						// expand one body line
