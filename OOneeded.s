@@ -53,9 +53,10 @@ OONEW	CTE DATA	OOWR1,OONEW1
 OONEW2	B	@OONEW3	
 OODEL	CTE DATA	OOWR1,OODEL1
 OORTOR	CTE DATA	OOWR1,RTOR1	
-MALLOC	CTE DATA	OOWR1,MALLOC2
-FREE	CTE DATA	OOWR1,FREE2	
-
+OOMALLOC	CTE DATA	OOWR1,MALLOC2
+OOFREE	CTE DATA	OOWR1,FREE2	
+OODEFRAG	CTE DATA	OOWR1,DEFRAG1
+OOCURATE CTE DATA	OOWR1,CURATE1
 		USING	~"OONEEDED"
 
 		NAMESPACE	"OONEEDED"
@@ -136,8 +137,10 @@ ENDOO1	MOV	*14+,4		get list ptr
 	JEQ	SK5		none
 LP11 MOV	*4+,6		get object dataspace ptr
 	JEQ	SK5		done
-LP3	MOV	*4+,1		get v-table init data ptr (destructor address)
+LP3	MOV	*4+,1		get v-table init data ptr (destructor address) 
 	INCT	4	skip constructor param list
+	MOV	1,1
+	JEQ	LP11	no init data
 	MOV	6,@OOWR2+18	pass "this" pointer into future R9
 	MOV	*1,@OOWR2+22	pass destructor address into R11
 	JEQ	LP3		no desctructor for this object
@@ -152,23 +155,27 @@ SK13	BL	*11		call destructor
 *-------------------------------
 * NEW command
 * -----------
-* Creates a new "soft" object on the heap, initia	lizes it
+* Creates a new "soft" object on the heap, initializes it
 *-------------------------------
 *OONEW	CTE DATA	OOWR1,OONEW1	vectors for BLWP
 
-OONEW1	MOV	*14+,2		get pointer address
-	MOV	*14+,1		get v-table init ptr
-	INCT	1		skip destructor
-	MOV	*1+,0		get object size	
+OONEW1	MOV	*14+,1		get pointer address
+	CLR	*1			set as NULL, in case it fails
+	MOV	*14+,2		get v-table init ptr
+	INCT	2		skip destructor
+	MOV	*2+,0		get object size	
 	BL	@MALLOC1		obtain memory (size in R0)
 	JEQ	SK10		memory full
-	MOV	6,*2		save into ptr
+	INCT 6			skip link to next slot
+	MOV	1,*6+		save ptr address at top of slot, before object	
+	MOV	6,*1		save object address into ptr
+	MOV	2,1			for later
 	BL	@INITAB		init v-table
 	B	*14		return with same workspace (will come back at OONEW2)	
 *
 OONEW3	MOV	11,14		trick to return to caller with RTWP
 	BL	@CLCTOR		constructor calling routine
-* TODO: init nested objects
+* 
 SK10	RTWP
 *
 *-------------------------------
@@ -241,7 +248,11 @@ OODEL1	MOV	*14+,6		get object ptr
 	A	9,11			make offset an address
 SK12	BL	*11		call destructor
 	LWPI	OOWR1		back to our workspace
-SK3	BL	@FREE1		free memory (ptr in R6)
+SK3	MOV	@-2(6),11	get pointer address (was saved on heap above object)
+	JEQ	SK40		none (should never happen if created with NEW)
+	CLR	*11			set the pointer as NULL
+SK40 AI 6,-4		point to slot link
+	BL	@FREE1		free memory (slot address in R6, clears pointer if any saved)
 SK5	RTWP
 *
 *-------------------------------
@@ -348,33 +359,41 @@ SK30	INCT 14			skip RTOR address
 *
 * Heap management
 * ===============
-* The heap is a list of memory chunks, free or used, each starting with a size word (that includes itself)
-* with flag >8000 if chunk is in use. Lists ends with size word >0000.
+* The heap is a list of memory slots, free or used, each starting with a size word (that includes itself)
+* Flag >8000 is set if slot is in use. the list ends with size word >0000.
+* The next word in a slot is the address of its pointer (so it can be updated). The pointer points at the 3rd word in the slot.
 
 *-------------------------------
 * MALLOC command
 * --------------
-* Allocates memory on the heap. Requested size in R0. Returns pointer in R6. JEQ if error
+* Allocates memory on the heap. Requested size in R0, pointer address in R1 (unless 0). 
 * Fuses free chunks until if finds one that can accomodate requested size.
+* MALLOC1 returns slot address in R6. JEQ if error
+* OOMALLOC puts slot address into caller's R1 or *R1 (pointer).
 *-------------------------------
 *MALLOC	CTE DATA	OOWR1,MALLOC2	vectors for BLWP
 
 MALLOC2	ANDI	15,>E000		clear Eq flag to return with no error
 	MOV		*13,0			get size
-	JNE		SK14			safety check
+	JEQ		SK14			safety check
 	BL		@MALLOC1		allocate memory
 	JEQ		SK14			no more
 	INCT	6				skip size word
-	MOV		6,@2(13)		pass to R1
-	RTWP
+	MOV		@2(13),*6+		save pointer address on heap (or zero)
+SK36 MOV		@2(13),7		get ptr address from R1
+	JNE		SK34			>0000 means not pointer provided
+	MOV		6,@2(13)		put address into R1
+	JMP		SK35
+SK34 MOV		6,*7			put address into pointer, i.e. *R1
+SK35 RTWP
 			
-SK14	CLR	@2(13)				R1 will contain NULL
+SK14	CLR	6				pointer will contain NULL
 	ORI	15,>2000			set Eq flag to indicate error
-	RTWP
+	JMP	SK36
 
 
 MALLOC1	MOV	3,7		start of stack
-	AI	0,>0003		add room for ptr
+	AI	0,>0005		add room for link and pointer
 	ANDI	0,>FFFE		even
 
 LP9	MOV	7,6		next slot
@@ -410,14 +429,18 @@ SK9	B	*11
 *-------------------------------
 * FREE command
 * ------------
-* Releases memory. Pointer in R6
-* Fuses freed chunk with any subsequent free chunk(s)
+* Releases memory. Pointer address in R1. If >0000, then slot address in R0
+* Fuses freed chunk with any subsequent free chunk(s). Clears pointer if any.
 * --------------------
 *FREE	CTE DATA	OOWR1,FREE2	vectors for BLWP
 
 FREE2	ANDI	15,>E000		clear Eq flag to return with no error
-	MOV	@2(13),6	get pointer
-	DECT	6	back to slot size
+	MOV	@2(13),6	get pointer address from R1
+	JEQ	SK37	none
+	MOV	*6,6	get slot address from pointer (i.e. *R1)
+	JMP	SK38
+SK37 MOV	*13,6	get slot address from R0 (if R1 is zero)
+SK38 AI	6,-4	back to link (slot size)
 	C	6,3
 	JL	SK14	below stack: error
 	MOV	3,1		get stack base
@@ -430,8 +453,11 @@ LP12	C	1,6		slot found ?
 	A	0,1		next slot
 	JMP	LP12
 
-SK15 BL	@FREE1	free space	
-	RTWP
+SK15 MOV @2(13),1	get pointer address
+	JEQ	SK39	none was provided
+	CLR	*1		set the pointer as NULL
+SK39 BL	@FREE1	free space	
+SK43 RTWP
 
 FREE1	SZCB	@H80,*6		remove flag	
 LP10	MOV	6,7
@@ -443,5 +469,156 @@ LP10	MOV	6,7
 	JMP	LP10		check again
 
 H80	CTE DATA >8000
+
+*-------------------------------
+* DEFRAG command
+* --------------
+* Merges all used slots at bottom of heap, updates pointers
+*-------------------------------
+*DEFRAG	CTE DATA	OOWR1,DEFRAG1	vectors for BLWP
+*
+DEFRAG1 ANDI 15,>E000		clear Eq flag to return with no error
+		MOV	3,7		start of heap
+LP19	MOV	*7,0	find first free slot
+		JEQ	SK43	end of heap reached
+		JGT	SK44	free slot found
+		ANDI 0,>7FFF remove flag
+		A	0,7		next slot
+		JMP	LP19
+SK44	MOV	7,6		now find next used slot
+		SETO	2	trick not to check size
+		BL	@LP21	shift loop
+		MOV	6,*7	
+		S	7,*7	size of last fee slot
+		JMP	SK43	
+
+LP21	MOV	*6,0	get slot size
+		JEQ	SK52	no more, done
+		JLT	SK41	used slot found
+		A	0,6		skip free slot
+		JMP	LP21
+
+SK41	MOV	@2(6),1		get ptr address
+		JEQ	SK42		none
+		S	6,*1
+		A	7,*1		update ptr
+SK42	ANDI 0,>7FFF	remove flag
+		S	0,2
+		JNC	SK52		too big
+LP20	MOV	*6+,*7+		move used slot into free space
+		DECT 0
+		JNE	LP20
+		JMP	LP21	check next slot
+SK52	B	*11
+
+*------------------------------
+* REHEAP command
+* --------------
+* If R1 = >0000: changes the size of the heap. New size in R0.
+* Othewise: migrates the heap to new ptr in R1. New size in R0.
+* If error JEQ, extra memory needed into R0
+*-------------------------------
+*REHEAP	CTE DATA	OOWR1,REHEAP1	vectors for BLWP
+
+REHEAP1 ANDI 15,>E000		clear Eq flag to return with no error
+		MOV	3,6				old heap ptr
+		MOV	@2(13),7		get new pointer from caller's R1
+		JEQ	SK50			resize stack
+		MOV	7,3				change stack
+		MOV	*13,2			get new size from R0
+		JEQ	SK55			safety check				
+		BL	@LP21			copy loop
+		MOV	*6,11			check if we're on endmark
+		JNE	SK55			no: memory full
+		MOV	2,*7			remaining free space
+		A	2,7				point at it
+		CLR	*7				set endmark
+SK50	RTWP
+
+SK55	ORI	15,>2000		set Eq bit to signal error
+		NEG	2				missing memory
+		MOV	2,*13
+		RTWP	
+
+* TODO CHANGE STACK SIZE COMMAND
+* TODO RETURN LARGEST SLOT SIZE
+
+*-------------------------------
+* CURATE command
+* --------------
+* Curates memory slots. Data word with several command flags:
+* >0001: free slots that have no associated pointer
+* >0002: free slots with a NULL pointer
+* >0004: free slots with an illegal pointer (not pointing at the slot)
+* >0008: free slots with normal pointer
+* >0010: set freed pointers as NULL
+* >800r: get flags from register r
+* Returns free memory into R0, used memory into R1, # of used slots into R2
+*-------------------------------
+*CURATE	CTE DATA	OOWR1,CURATE1	vectors for BLWP
+*
+CURATE1 ANDI 15,>E000		clear Eq flag to return with no error
+		MOV	*14+,0	get action flags
+		JGT	SK51
+		JEQ	SK51
+		SLA	0,1		remove >8000 flag and multiply by 2
+		A	13,0	add caller's workspace
+		MOV	*0,0	get flags from caller's reg
+SK51	MOV	3,6		start of heap
+		CLR	*13		free memory counter
+		CLR @2(13)	used memory counter
+		CLR	@4(13)	used slot counter
+		JMP	SK54
+
+LP22	A	7,@2(13)	tally used memory
+		INC	@4(13)		tally used slots
+		JMP	SK53
+LP23	A	7,*13	tally free memory
+SK53	A	7,6		next slot
+SK54	MOV	*6,7	get link
+		JEQ	SK45	done
+		JGT	LP23	free, go to next slot
+		ANDI 7,>7FFF	remove flag
+
+		MOV	@2(6),1		get pointer
+		JNE	SK46		there is one
+		COC	@H0001,0	test "no pointer "flag
+		JNE LP22		not set: keep slot used
+		SZCB @H80,*6	set: free this slot
+		JMP	LP23
+			
+SK46	MOV	*1,11		test ptr
+		JNE	SK47
+		COC	@H0002,0	test "null pointer" flag				
+		JNE	LP22		use this slot
+		SZCB @H80,*6	free this slot
+		JMP	LP23
+
+SK47	MOV	6,11		coin start of memory chunk
+		C	*11+,*11+	increment by 4
+		C	*1,11		pointer pointing at memory chunk ?
+		JEQ	SK49		yes
+		COC	@H0004,0	check "bad pointer" flag
+		JNE	LP22		use this slot
+		SZCB @H80,*6	free this slot
+		JMP SK48		see if pointer must be cleared
+
+SK49	COC	@H0008,0	check "normal pointer" flag
+		JNE LP22		use this slot
+		SZCB @H80,*6	free this slot
+SK48	COC	@H0010,0	check "clear pointers" flag
+		JNE	LP23
+		CLR	*1			set pointer as null
+		JMP	LP23
+
+SK45	RTWP			
+		
+H0001	CTE	DATA >0001		
+H0002	CTE	DATA >0002		
+H0004	CTE	DATA >0004		
+H0008	CTE	DATA >0008		
+H0010	CTE	DATA >0010		
+
+
 SKIPALL
 	ENDN
