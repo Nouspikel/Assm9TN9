@@ -103,6 +103,7 @@ void CLogfile::Error(STR message, int level, int pass)
 			m_File.write("' line",6);
 			sprintf(buffer," %d ",g_Symbols.pSource->m_LineNb);		// encode line number
 			m_File.write(buffer,strlen(buffer));
+			cout << g_Symbols.pSource->m_Filename << ":@" << buffer << ":";	// on screen
 		}
 
 		if(g_Symbols.pCurMacro)										// if inside a macro

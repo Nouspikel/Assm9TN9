@@ -7,6 +7,8 @@
 class CEngine: public CParser
 {
 public:
+	int m_Initialized;
+	void IsInit(STR* pLine);
 	void EvenOut(int val, int indef=0);
 	int GenerateMove(int command, STR* pLine, CMacro* pMacro, CLabel* pLabel, int stacksize, int* pFlags=NULL, int* pImmed=NULL);	// generate macro code to access variables
 	int ParseParams(STR* pLine, CProc* pProc);
@@ -65,6 +67,7 @@ public:
 	int Move(STR label, STR cmd, STR* pLine);
 	int Namespace(STR label, STR cmd, STR* pLine);
 	int NewObject(STR label, STR cmd, STR* pLine);
+	int NoCommand(STR label, STR cmd, STR* pLine);
 	int Params(STR label, STR cmd, STR* pLine);
 	int Pragma(STR label, STR cmd, STR* pLine);
 	int Proc(STR label, STR cmd, STR* pLine);

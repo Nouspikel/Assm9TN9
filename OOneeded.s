@@ -45,7 +45,7 @@
 		USING	"OONEEDED"
 				B	@SKIPALL				skip to the end (non executable from here)
 
-* Procedures calles with BLWP
+* Procedures called with BLWP
 * ---------------------------
 OOINIT	CTE DATA	OOWR1,INIOO1
 OOEND	CTE DATA	OOWR1,ENDOO1
@@ -56,7 +56,12 @@ OORTOR	CTE DATA	OOWR1,RTOR1
 OOMALLOC	CTE DATA	OOWR1,MALLOC2
 OOFREE	CTE DATA	OOWR1,FREE2	
 OODEFRAG	CTE DATA	OOWR1,DEFRAG1
+
+		IF	{'OOEXTRA' =@ A$$M.$_SYMBOLS_}
 OOCURATE CTE DATA	OOWR1,CURATE1
+OOREHEAP CTE DATA	OOWR1,REHEAP1
+		ENDIF
+
 		USING	~"OONEEDED"
 
 		NAMESPACE	"OONEEDED"
@@ -143,7 +148,7 @@ LP3	MOV	*4+,1		get v-table init data ptr (destructor address)
 	JEQ	LP11	no init data
 	MOV	6,@OOWR2+18	pass "this" pointer into future R9
 	MOV	*1,@OOWR2+22	pass destructor address into R11
-	JEQ	LP3		no desctructor for this object
+	JEQ	LP11		no desctructor for this object
 	LWPI	OOWR2	switch to dedicated workspace
 	CI	11,>2000
 	JHE	SK13
@@ -260,12 +265,13 @@ SK5	RTWP
 * ------------
 * Calls copy constructor RTOR to safely copy an object into another
 * BLWP @OORTOR
-* DATA flags			>FsAd F: >8 = s is register, >4 = s is ptr, >2 = d is register, >1 = d is ptr  A: >8 = s array of ptrs, >4 = d is array of ptrs, >1 = array 	
+* DATA flags			>FsAd F: >8 = s is register, >4 = s is ptr, >2 = d is register, >1 = d is ptr  A: >8 = s array of ptrs, >4 = d is array of ptrs, >2 = parent class, >1 = array 	
 * DATA source			unless register
 * DATA dest				unless register
-* DATA RTOR				routine to call
 * DATA array_elements		only if array
 * DATA array_size		only if array
+* DATA inheritance		only if not same class
+* DATA RTOR				routine to call
 *
 * Registers used (if not array, preserve only R0, else preserve R0-R5).
 * R0: number of objects
@@ -273,8 +279,9 @@ SK5	RTWP
 * R9: destination object
 * R2: copy of source argument (in case ptr) 
 * R3: copy of destination argument (in case ptr)
-* R5: flags
 * R4: object size
+* R5: flags
+* R6: parenting level
 *-------------------------------
 *OORTOR	CTE DATA	OOWR1,RTOR1		vectors for BLWP
 *
@@ -316,7 +323,7 @@ SK19	LI	0,>0001			number of repeats
 	MOV	*14+,4		object size
 
 LP15	MOV	3,9			prepare destination
-	SRC  5,1			check if pointer array (bit >0020)
+	SRC  5,1			check if pointer array (bit >0040)
 	JNC	SK21			object address
 	MOV	5,11			get number of indirections (**label notation)
 	SLA	11,2			clear flags
@@ -325,14 +332,19 @@ LP17	MOV	*9,9			get object address from current ptr
 	DEC	11			next indirection
 	JNO	LP17
 SK21	MOV	2,1			prepare source
-	SRC	5,1			check if pointer array (bit >0040)
+	SRC	5,1			check if pointer array (bit >0080)
 	JNC	SK22			object address 
 	MOV	*1,1			get object address from current ptr
-SK22	MOV *14,11			get RTOR address
+SK22	CLR 6			0 means same class
+	SRC	5,13			test inheritance (bit >0020)
+	JNC	SK72			same class		
+	MOV	*14+,6
+SK72	MOV *14,11			get RTOR address
 	CI	11,>2000			address or offset ?
 	JHE	SK23			absolute address
 	A	9,11			offset: make it an address
-SK23	MOV	1,@OOWR2+2		pass source ptr into R1
+SK23	MOV	6,@OOWR2	pass inheritance level into R0
+	MOV	1,@OOWR2+2		pass source ptr into R1
 	MOV	9,@OOWR2+18		pass this ptr into R9
 	MOV	11,@OOWR2+22		pass RTOR address into R11
 	LWPI	OOWR2		switch to dedicated workspace
@@ -341,12 +353,12 @@ SK23	MOV	1,@OOWR2+2		pass source ptr into R1
 	DEC	0			decrement counter
 	JEQ	SK30			done
 
-	SRC	5,14			dest is array of ptrs (bits >0020)
+	SRC	5,1			dest is array of ptrs (bits >0040)
 	JOC	SK31	
 	A	4,3			dest is object address: add size
 	JMP	SK32
 SK31	INCT	3			next ptr in array
-SK32	SRC	5,1			source is array of ptrs (bits >0040)
+SK32	SRC	5,1			source is array of ptrs (bits >0080)
 	JOC	SK28			source is ptr array
 	A	4,2			source is object array or register: add size
 	JMP	SK33
@@ -477,25 +489,26 @@ H80	CTE DATA >8000
 *-------------------------------
 *DEFRAG	CTE DATA	OOWR1,DEFRAG1	vectors for BLWP
 *
-DEFRAG1 ANDI 15,>E000		clear Eq flag to return with no error
-		MOV	3,7		start of heap
-LP19	MOV	*7,0	find first free slot
-		JEQ	SK43	end of heap reached
-		JGT	SK44	free slot found
-		ANDI 0,>7FFF remove flag
-		A	0,7		next slot
+DEFRAG1 ANDI 15,>E000	clear Eq flag to return with no error
+		MOV	3,7			start of heap
+LP19	MOV	*7,0		find first free slot
+		JEQ	SK43		end of heap reached
+		JGT	SK44		free slot found
+		ANDI 0,>7FFF	remove flag
+		A	0,7			next slot
 		JMP	LP19
-SK44	MOV	7,6		now find next used slot
-		SETO	2	trick not to check size
-		BL	@LP21	shift loop
+SK44	MOV	7,6			now find next used slot
+		SETO	2		trick not to check size
+		BL	@LP21		shift loop
 		MOV	6,*7	
-		S	7,*7	size of last fee slot
+		S	7,*7		size of last fee slot
 		JMP	SK43	
 
-LP21	MOV	*6,0	get slot size
-		JEQ	SK52	no more, done
-		JLT	SK41	used slot found
-		A	0,6		skip free slot
+LP21	MOV	*6,0		get slot size
+		JEQ	SK52		no more, done
+		JLT	SK41		used slot found
+		A	0,6			skip free slot
+		JOC	SK56		bad link
 		JMP	LP21
 
 SK41	MOV	@2(6),1		get ptr address
@@ -508,117 +521,239 @@ SK42	ANDI 0,>7FFF	remove flag
 LP20	MOV	*6+,*7+		move used slot into free space
 		DECT 0
 		JNE	LP20
-		JMP	LP21	check next slot
+		JMP	LP21		check next slot
 SK52	B	*11
+
+SK56	ORI	15,>1000		set Carry bit to signal bad link
+SK55	ORI	15,>2000		set Eq bit to signal error
+		NEG	2				missing memory
+		MOV	2,*13			place it in caller's R0
+		RTWP	
+
+		IF	{'OOEXTRA' =@ A$$M.$_SYMBOLS_}
 
 *------------------------------
 * REHEAP command
 * --------------
-* If R1 = >0000: changes the size of the heap. New size in R0.
-* Othewise: migrates the heap to new ptr in R1. New size in R0.
-* If error JEQ, extra memory needed into R0
+* Various heap operations. 
+* CTE DATA word with several command flags:
+* >0001: use heap in R1 from now on
+* >0002: create/reset heap in R1 (0 = current), new size in R0
+* >0004: resize heap in R1 (0 = current), new size in R0
+* >0008: move current heap to address in R1, size in R0
+* >0010: return current heap into R1
+* >4000: get heap to move from R2
+* >800x: get command word from register Rx
+* If error JEQ, extra memory needed into R0, JOC if bad chain of slots.
 *-------------------------------
 *REHEAP	CTE DATA	OOWR1,REHEAP1	vectors for BLWP
 
 REHEAP1 ANDI 15,>E000		clear Eq flag to return with no error
-		MOV	3,6				old heap ptr
-		MOV	@2(13),7		get new pointer from caller's R1
-		JEQ	SK50			resize stack
-		MOV	7,3				change stack
-		MOV	*13,2			get new size from R0
-		JEQ	SK55			safety check				
-		BL	@LP21			copy loop
+		MOV	*14+,0			get command word
+		JGT	SK71
+		JEQ	SK71
+		SLA	0,8				remove >8000 "get command from Rx" flag 
+		SRL	0,7				multiply by 2
+		A	13,0			add caller's workspace
+		MOV	*0,0			get command word from caller's reg
+SK71	MOV	3,6				get current heap
+		MOV	@2(13),7		get new heap from caller's R1
+		JNE	SK57
+		MOV	3,7				if zero, use current heap
+
+SK57	COC	@H0001,0		check "change heap" flag
+		JNE	SK50			don't change
+		MOV	7,3				assign new default heap
+SK50	MOV	*13,2			get new size from caller's R0
+		JEQ	SK45			can't do anything else if size is zero
+
+		COC	@H0002,0		check "create heap" flag
+		JNE	SK73			don't create			
+		MOV	7,11			target heap
+		MOV	2,*11			put size word at top of heap
+		A	2,11			point to end
+		CLR	*11				install endmark
+
+SK73	COC	@H0004,0		check "resize heap" flag
+		JNE	SK74			don't resize
+		MOV	7,4				target heap
+		JMP	SK75
+LP24	A	11,4			so far so good, next slot
+		JOC	SK56			bad link
+SK75	MOV	4,1				remember this slot
+		MOV	*4,11			get slot size
+		JEQ	SK76			done
+		ANDI 11,>7FFF		remove flag
+		S	11,2			decount its size
+		JGT	LP24			room enough
+LP25	MOV	*4,11			too small: make sure all remaining slots are free
+		JEQ	SK77			done
+		JLT	SK55			used: error
+		A	11,4			next slot
+		JOC	SK56			bad link
+		JMP	LP25			check next slot	
+SK77	A	*1,2			remaining allocated size if too small	
+SK76	MOV	2,*1			set size of last slot
+		A	2,1				point at end
+		CLR	*1				set endmark
+				
+SK74	COC	@H0008,0		check "move heap" flag
+		JNE	SK59			don't move: done
+		COC	@H4000,0		check "get source from R2" flag
+		JNE	SK58			use current heap
+		MOV	@4(13),6		get source from caller's R2	
+		JEQ	SK59			sanity check		
+SK58	BL	@LP21			copy loop
 		MOV	*6,11			check if we're on endmark
 		JNE	SK55			no: memory full
 		MOV	2,*7			remaining free space
 		A	2,7				point at it
 		CLR	*7				set endmark
-SK50	RTWP
 
-SK55	ORI	15,>2000		set Eq bit to signal error
-		NEG	2				missing memory
-		MOV	2,*13
-		RTWP	
+SK59	COC	@H0010,0		check "return current heap" flag
+		JNE	SK45
+		MOV	6,@2(13)		place current heap (prior to change) into R1
+SK45	RTWP
 
-* TODO CHANGE STACK SIZE COMMAND
-* TODO RETURN LARGEST SLOT SIZE
 
 *-------------------------------
 * CURATE command
 * --------------
-* Curates memory slots. Data word with several command flags:
+* Curates memory slots. 
+* CTE DATA word with several command flags:
 * >0001: free slots that have no associated pointer
 * >0002: free slots with a NULL pointer
 * >0004: free slots with an illegal pointer (not pointing at the slot)
 * >0008: free slots with normal pointer
-* >0010: set freed pointers as NULL
-* >800r: get flags from register r
-* Returns free memory into R0, used memory into R1, # of used slots into R2
+* >0010: fix slots that have no associated pointer (place it into *R1+)
+* >0020: fix NULL pointers
+* >0040: fix illegal pointers
+* >0080: set freed pointers as NULL
+* >0100: count slots that have no associated pointer
+* >0200: count slots with a NULL pointer
+* >0400: count slots with an illegal pointer
+* >0800: count slots with normal pointer
+* >1000: count free slots 
+* >2000: count only largest slot
+* >4000: get heap address from R0
+* >800x: get command word from register Rx
+* Returns counted memory into R0, counted slots into R2
 *-------------------------------
 *CURATE	CTE DATA	OOWR1,CURATE1	vectors for BLWP
 *
-CURATE1 ANDI 15,>E000		clear Eq flag to return with no error
-		MOV	*14+,0	get action flags
+CURATE1 ANDI 15,>E000	clear Eq flag to return with no error
+		MOV	*14+,0		get action flags
 		JGT	SK51
 		JEQ	SK51
-		SLA	0,1		remove >8000 flag and multiply by 2
-		A	13,0	add caller's workspace
-		MOV	*0,0	get flags from caller's reg
-SK51	MOV	3,6		start of heap
-		CLR	*13		free memory counter
-		CLR @2(13)	used memory counter
-		CLR	@4(13)	used slot counter
+		SLA	0,8			remove >8000 "get command from Rx" flag 
+		SRL	0,7			multiply by 2
+		A	13,0		add caller's workspace
+		MOV	*0,0		get command flags from caller's reg
+SK51	MOV	3,6			start of current heap
+		COC	@H4000,0	check "heap in R0" flag	
+		JNE	SK70
+		MOV	*13,6		get heap from caller's R0
+SK70	CLR	*13			reset memory counter (R0)
+		CLR	@4(13)		reset slot counter (R2)
+		CLR	2			in case of an error (carry bit)
 		JMP	SK54
 
-LP22	A	7,@2(13)	tally used memory
-		INC	@4(13)		tally used slots
-		JMP	SK53
-LP23	A	7,*13	tally free memory
-SK53	A	7,6		next slot
-SK54	MOV	*6,7	get link
-		JEQ	SK45	done
-		JGT	LP23	free, go to next slot
+SK68	A	6,7			free slot
+		JMP	SK78
+LP26	A	11,7		next slot
+		JOC	SK55
+SK78	MOV	*7,11		is next one free ?
+		JGT	LP26		yes: merge with current
+		S	6,7			total size of adjacent free slots
+		MOV	7,*6		patch it
+		COC @H1000,0	check "count" flag for free slots
+		JNE	LP22		don't count
+LP23	INC	@4(13)		count slot
+		COC	@H2000,0	check "count largest" flag
+		JNE	SK60		no, count all
+		C	7,*13		is it larger than current ?
+		JNE	LP22		no
+		CLR	*13			trick: add to zero
+SK60	A	7,*13		count its memory
+LP22	A	7,6			next slot
+		JOC	SK55		error
+SK54	MOV	6,11		coin start of memory chunk
+		C	*11+,*11+	increment by 4 to point at memory chunk
+		MOV	*6,7		get link
+		JEQ	SK45		done
+		JGT	SK68		free slot
 		ANDI 7,>7FFF	remove flag
 
-		MOV	@2(6),1		get pointer
-		JNE	SK46		there is one
-		COC	@H0001,0	test "no pointer "flag
-		JNE LP22		not set: keep slot used
+		MOV	@2(6),1		check for slot with no pointers
+		JNE	SK46		there is a pointer
+SK61	COC	@H0001,0	test "free" flag
+		JNE SK62		not set: keep slot used
 		SZCB @H80,*6	set: free this slot
-		JMP	LP23
+SK62	COC	@H0010,0	check "fix" flag
+		JNE	SK69
+		MOV	@2(13),1	get ptr from caller's R1
+		JEQ	SK69		ignore
+		MOV	1,@2(6)		save pointer address into slot
+		MOV	11,*1+		save memory address into ptr
+		MOV	1,@2(13)	update caller's R1
+SK69	COC @H0100,0	test "count" flag	
+		JNE LP22		do not count slot
+		JMP	LP23		count it
 			
-SK46	MOV	*1,11		test ptr
-		JNE	SK47
-		COC	@H0002,0	test "null pointer" flag				
-		JNE	LP22		use this slot
+SK46	MOV	*1,*1		check for null pointer
+		JNE	SK47		it's not null
+		COC	@H0002,0	check "free" flag				
+		JNE	SK63		
 		SZCB @H80,*6	free this slot
-		JMP	LP23
+SK63	COC	@H0020,0	check "fix" flag
+		JNE	SK53
+		MOV	11,*1		save memory address into ptr 
+SK53	COC @H0200,0	test "count" flag	
+		JNE LP22		do not count slot
+		JMP	LP23		count it
 
-SK47	MOV	6,11		coin start of memory chunk
-		C	*11+,*11+	increment by 4
-		C	*1,11		pointer pointing at memory chunk ?
-		JEQ	SK49		yes
-		COC	@H0004,0	check "bad pointer" flag
-		JNE	LP22		use this slot
+SK47	C	*1,11		check for bad pointers
+		JEQ	SK49		pointer ok, pointing at memory chunk
+		COC	@H0004,0	check "free" flag
+		JNE	SK65		keep this slot used
 		SZCB @H80,*6	free this slot
-		JMP SK48		see if pointer must be cleared
+SK64	COC	@H0080,0	check "clear pointers" flag
+		JNE	SK65
+		CLR	*1			set pointer to NULL
+SK65	COC	@H0040,0	check "fix" flag
+		JNE	SK66
+		MOV	11,*1		save memory address into ptr 
+SK66	COC @H0400,0	test "count" flag	
+		JNE LP22		do not count slot
+		JMP	LP23		count it
 
-SK49	COC	@H0008,0	check "normal pointer" flag
-		JNE LP22		use this slot
+SK49	COC	@H0008,0	normal pointer, check "free" flag
+		JNE SK67		use this slot
 		SZCB @H80,*6	free this slot
-SK48	COC	@H0010,0	check "clear pointers" flag
-		JNE	LP23
-		CLR	*1			set pointer as null
-		JMP	LP23
-
-SK45	RTWP			
-		
+		COC	@H0080,0	check "clear pointers" flag
+		JNE	SK67
+		CLR	*1			set pointer to NULL
+SK67	COC @H0800,0	test "count" flag	
+		JNE LP22		do not count slot
+		JMP	LP23		count it
+	
 H0001	CTE	DATA >0001		
 H0002	CTE	DATA >0002		
 H0004	CTE	DATA >0004		
 H0008	CTE	DATA >0008		
 H0010	CTE	DATA >0010		
+H0020	CTE	DATA >0020		
+H0040	CTE	DATA >0040		
+H0080	CTE	DATA >0080		
+H0100	CTE	DATA >0100		
+H0200	CTE	DATA >0200		
+H0400	CTE	DATA >0400		
+H0800	CTE	DATA >0800		
+H1000	CTE	DATA >1000	
+H2000	CTE	DATA >2000	
+H4000	CTE DATA >4000	
 
+		ENDIF
 
 SKIPALL
 	ENDN

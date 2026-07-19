@@ -692,6 +692,8 @@ void CChain::Remove(STR name, CChain** ppParent, int Purge, int Nb)
 		delete(this);											// delete current link
 		return;
 	}
+
+	if(m_pNext) m_pNext->Remove(name,&m_pNext,Purge,Nb);		// keep looking
 }
 
 

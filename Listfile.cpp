@@ -544,7 +544,7 @@ void CListfile::SymbolTable(STR* pLine, int subtable)
 
 	// Grab field names and characteristics
 
-	SkipSeps(pLine," \t");
+	SkipSpaces(pLine);
 	s=GrabLabel(pLine);									// grab first field name
 	for(i=start;s&&s[0]&&(i<stop);i++)					// field loop
 	{
@@ -649,7 +649,7 @@ void CListfile::SymbolTable(STR* pLine, int subtable)
 			val=GetModifier(pLine,0x03);				// get pass number: 3 means both
 			Pass=val.Value;
 			i--;										// this does not count as a field
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			free(s);
 			s=GrabLabel(pLine);							// grab next field name
 			continue;									// skip the rest
@@ -659,7 +659,7 @@ void CListfile::SymbolTable(STR* pLine, int subtable)
 			val=GetModifier(pLine,-1);					// get flags, no default
 			m_Demand|=val.Value;
 			i--;										// this does not count as a field
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			free(s);
 			s=GrabLabel(pLine);							// grab next field name
 			continue;									// skip the rest
@@ -669,7 +669,7 @@ void CListfile::SymbolTable(STR* pLine, int subtable)
 			val=GetModifier(pLine,-1);					// get flags: no default
 			m_Forbid|=val.Value;
 			i--;										// this does not count as a field
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			free(s);
 			s=GrabLabel(pLine);							// grab next field name
 			continue;									// skip the rest
@@ -745,7 +745,7 @@ void CListfile::SymbolTable(STR* pLine, int subtable)
 		Buf[j]=0;										// end of string
 		Header=_strcata(Header,Buf,1);					// memorize header
 
-		SkipSeps(pLine," \t");
+		SkipSpaces(pLine);
 		free(s);
 		s=GrabLabel(pLine);								// grab next field name
 	}
@@ -994,12 +994,12 @@ void CListfile::ProcTable(STR* pLine, int subtable)
 	char border=' ';
 	int i,j,Pass=2,size,minsize,start,stop;
 	CValue val;
-	STR Fields[]={"","Name","Longname","WR","Size","Val","Address","Offset","Class","Segment","Flags","Uses","Codeseg","NParams","",""};
+	STR Fields[]={"","Name","Longname","WR","Size","Val","Code","Offset","Class","Segment","Flags","Uses","Codeseg","NParams","",""};
 	char Buf[80];
 	char* ptr=Buf;
 	int DefOrder[]={PT_NAME,PT_LONGNAME,PT_WR,PT_SIZE,PT_VALUE,PT_ADDR,PT_OFFSET,PT_CLASS,PT_SEGMENT,PT_CODESEG,PT_FLAGS,PT_USES,PT_NPARAMS,PT_NONE};
 	int DefSizes[]={10,20,4,4,4,4,4,10,10,10,8,4,2,0};
-	STR	DefHeader="Name      |Longname             Wreg Size Val  Addr Offs Class      Segment    Codeseg    Flags    Uses NP \n";
+	STR	DefHeader="Name      |Longname             Wreg Size Val  Code Offs Class      Segment    Codeseg    Flags    Uses NP \n";
 
 	start=subtable*NFIELDS;								// in case of a subtable
 	stop=start+NFIELDS;
@@ -1011,7 +1011,7 @@ void CListfile::ProcTable(STR* pLine, int subtable)
 
 	// Grab field names and characteristics
 
-	SkipSeps(pLine," \t");
+	SkipSpaces(pLine);
 	s=GrabLabel(pLine);									// grab first field name
 	for(i=start;s&&s[0]&&(i<stop);i++)					// field loop
 	{
@@ -1055,7 +1055,7 @@ void CListfile::ProcTable(STR* pLine, int subtable)
 			m_Pad[i]=(char)val.Flags&0x7F;
 			m_Sep[i]=(char)(val.Flags>>8)&0x7F;
 		}
-		else if(strcmp(s,"ADDR")==0)
+		else if(strcmp(s,"CODE")==0)
 		{
 			m_Order[i]=PT_ADDR;
 			val=GetModifier(pLine,4);					
@@ -1140,7 +1140,7 @@ void CListfile::ProcTable(STR* pLine, int subtable)
 			val=GetModifier(pLine,0x03);				// get pass number: 3 means both
 			Pass=val.Value;
 			i--;										// this does not count as a field
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			free(s);
 			s=GrabLabel(pLine);							// grab next field name
 			continue;									// skip the rest
@@ -1150,7 +1150,7 @@ void CListfile::ProcTable(STR* pLine, int subtable)
 			val=GetModifier(pLine,-1);					// get flags, no default
 			m_Demand|=val.Value;
 			i--;										// this does not count as a field
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			free(s);
 			s=GrabLabel(pLine);							// grab next field name
 			continue;									// skip the rest
@@ -1160,7 +1160,7 @@ void CListfile::ProcTable(STR* pLine, int subtable)
 			val=GetModifier(pLine,-1);					// get flags: no default
 			m_Forbid|=val.Value;
 			i--;										// this does not count as a field
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			free(s);
 			s=GrabLabel(pLine);							// grab next field name
 			continue;									// skip the rest
@@ -1236,7 +1236,7 @@ void CListfile::ProcTable(STR* pLine, int subtable)
 		Buf[j]=0;										// end of string
 		Header=_strcata(Header,Buf,1);					// memorize header
 
-		SkipSeps(pLine," \t");
+		SkipSpaces(pLine);
 		free(s);
 		s=GrabLabel(pLine);								// grab next field name
 	}
@@ -1515,7 +1515,7 @@ void CListfile::ClassTable(STR* pLine)
 
 	// Grab field names and characteristics
 
-	SkipSeps(pLine," \t");
+	SkipSpaces(pLine);
 	s=GrabLabel(pLine);									// grab first field name
 	for(i=0;s&&s[0]&&(i<NFIELDS);i++)					// field loop
 	{
@@ -1652,7 +1652,7 @@ void CListfile::ClassTable(STR* pLine)
 			val=GetModifier(pLine,0x03);				// get pass number: 3 means both
 			Pass=val.Value;
 			i--;										// this does not count as a field
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			free(s);
 			s=GrabLabel(pLine);							// grab next field name
 			continue;									// skip the rest
@@ -1662,7 +1662,7 @@ void CListfile::ClassTable(STR* pLine)
 			val=GetModifier(pLine,-1);					// get flags, no default
 			m_Demand=val.Value;
 			i--;										// this does not count as a field
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			free(s);
 			s=GrabLabel(pLine);							// grab next field name
 			continue;									// skip the rest
@@ -1672,7 +1672,7 @@ void CListfile::ClassTable(STR* pLine)
 			val=GetModifier(pLine,-1);					// get flags: no default
 			m_Forbid=val.Value;
 			i--;										// this does not count as a field
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			free(s);
 			s=GrabLabel(pLine);							// grab next field name
 			continue;									// skip the rest
@@ -1748,7 +1748,7 @@ void CListfile::ClassTable(STR* pLine)
 		Buf[j]=0;										// end of string
 		Header=_strcata(Header,Buf,1);					// memorize header
 
-		SkipSeps(pLine," \t");
+		SkipSpaces(pLine);
 		free(s);
 		s=GrabLabel(pLine);								// grab next field name
 	}
@@ -2054,7 +2054,7 @@ void CListfile::MacroTable(STR* pLine,int subtable)
 	
 	// Grab field names and characteristics
 
-	SkipSeps(pLine," \t");
+	SkipSpaces(pLine);
 	s=GrabLabel(pLine);									// grab first field name
 	for(i=start;s&&s[0]&&(i<stop);i++)					// field loop
 	{
@@ -2151,7 +2151,7 @@ void CListfile::MacroTable(STR* pLine,int subtable)
 			val=GetModifier(pLine,0x03);				// get pass number: 3 means both
 			Pass=val.Value;
 			i--;										// this does not count as a field
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			free(s);
 			s=GrabLabel(pLine);							// grab next field name
 			continue;									// skip the rest
@@ -2227,7 +2227,7 @@ void CListfile::MacroTable(STR* pLine,int subtable)
 		Buf[j]=0;										// end of string
 		Header=_strcata(Header,Buf,1);					// memorize header
 
-		SkipSeps(pLine," \t");
+		SkipSpaces(pLine);
 		free(s);
 		s=GrabLabel(pLine);								// grab next field name
 	}
@@ -2481,7 +2481,7 @@ void CListfile::SegmentTable(STR* pLine)
 
 	// Grab field names and characteristics
 
-	SkipSeps(pLine," \t");
+	SkipSpaces(pLine);
 	s=GrabLabel(pLine);									// grab first field name
 	for(i=0;s&&s[0]&&(i<NFIELDS);i++)					// field loop
 	{
@@ -2570,7 +2570,7 @@ void CListfile::SegmentTable(STR* pLine)
 			val=GetModifier(pLine,0x03);				// get pass number: 3 means both
 			Pass=val.Value;
 			i--;										// this does not count as a field
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			free(s);
 			s=GrabLabel(pLine);							// grab next field name
 			continue;									// skip the rest
@@ -2580,7 +2580,7 @@ void CListfile::SegmentTable(STR* pLine)
 			val=GetModifier(pLine,-1);					// get flags, no default
 			m_Demand|=val.Value;
 			i--;										// this does not count as a field
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			free(s);
 			s=GrabLabel(pLine);							// grab next field name
 			continue;									// skip the rest
@@ -2590,7 +2590,7 @@ void CListfile::SegmentTable(STR* pLine)
 			val=GetModifier(pLine,-1);					// get flags: no default
 			m_Forbid|=val.Value;
 			i--;										// this does not count as a field
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			free(s);
 			s=GrabLabel(pLine);							// grab next field name
 			continue;									// skip the rest
@@ -2666,7 +2666,7 @@ void CListfile::SegmentTable(STR* pLine)
 		Buf[j]=0;										// end of string
 		Header=_strcata(Header,Buf,1);					// memorize header
 
-		SkipSeps(pLine," \t");
+		SkipSpaces(pLine);
 		free(s);
 		s=GrabLabel(pLine);								// grab next field name
 	}
@@ -2886,7 +2886,7 @@ void CListfile::TypeTable(STR* pLine)
 
 	// Grab field names and characteristics
 
-	SkipSeps(pLine," \t");
+	SkipSpaces(pLine);
 	s=GrabLabel(pLine);									// grab first field name
 	for(i=0;s&&s[0]&&(i<NFIELDS);i++)					// field loop
 	{
@@ -3007,7 +3007,7 @@ void CListfile::TypeTable(STR* pLine)
 			val=GetModifier(pLine,0x03);				// get pass number: 3 means both
 			Pass=val.Value;
 			i--;										// this does not count as a field
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			free(s);
 			s=GrabLabel(pLine);							// grab next field name
 			continue;									// skip the rest
@@ -3017,7 +3017,7 @@ void CListfile::TypeTable(STR* pLine)
 			val=GetModifier(pLine,-1);					// get flags, no default
 			m_Demand|=val.Value;
 			i--;										// this does not count as a field
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			free(s);
 			s=GrabLabel(pLine);							// grab next field name
 			continue;									// skip the rest
@@ -3027,7 +3027,7 @@ void CListfile::TypeTable(STR* pLine)
 			val=GetModifier(pLine,-1);					// get flags: no default
 			m_Forbid|=val.Value;
 			i--;										// this does not count as a field
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			free(s);
 			s=GrabLabel(pLine);							// grab next field name
 			continue;									// skip the rest
@@ -3103,7 +3103,7 @@ void CListfile::TypeTable(STR* pLine)
 		Buf[j]=0;										// end of string
 		Header=_strcata(Header,Buf,1);					// memorize header
 
-		SkipSeps(pLine," \t");
+		SkipSpaces(pLine);
 		free(s);
 		s=GrabLabel(pLine);								// grab next field name
 	}
@@ -3325,7 +3325,7 @@ void CListfile::CalltypeTable(STR* pLine)
 
 	// Grab field names and characteristics
 
-	SkipSeps(pLine," \t");
+	SkipSpaces(pLine);
 	s=GrabLabel(pLine);									// grab first field name
 	for(i=0;s&&s[0]&&(i<NFIELDS);i++)					// field loop
 	{
@@ -3398,7 +3398,7 @@ void CListfile::CalltypeTable(STR* pLine)
 			val=GetModifier(pLine,0x03);				// get pass number: 3 means both
 			Pass=val.Value;
 			i--;										// this does not count as a field
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			free(s);
 			s=GrabLabel(pLine);							// grab next field name
 			continue;									// skip the rest
@@ -3474,7 +3474,7 @@ void CListfile::CalltypeTable(STR* pLine)
 		Buf[j]=0;										// end of string
 		Header=_strcata(Header,Buf,1);					// memorize header
 
-		SkipSeps(pLine," \t");
+		SkipSpaces(pLine);
 		free(s);
 		s=GrabLabel(pLine);								// grab next field name
 	}
@@ -3693,7 +3693,7 @@ void CListfile::AliasTable(STR* pLine, int table)
 
 	// Grab field names and characteristics
 
-	SkipSeps(pLine," \t");
+	SkipSpaces(pLine);
 	s=GrabLabel(pLine);									// grab first field name
 	for(i=0;s&&s[0]&&(i<NFIELDS);i++)					// field loop
 	{
@@ -3726,7 +3726,7 @@ void CListfile::AliasTable(STR* pLine, int table)
 			val=GetModifier(pLine,0x03);				// get pass number: 3 means both
 			Pass=val.Value;
 			i--;										// this does not count as a field
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			free(s);
 			s=GrabLabel(pLine);							// grab next field name
 			continue;									// skip the rest
@@ -3815,7 +3815,7 @@ void CListfile::AliasTable(STR* pLine, int table)
 		Buf[j]=0;										// end of string
 		Header=_strcata(Header,Buf,1);					// memorize header
 
-		SkipSeps(pLine," \t");
+		SkipSpaces(pLine);
 		free(s);
 		s=GrabLabel(pLine);								// grab next field name
 	}

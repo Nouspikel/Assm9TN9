@@ -262,7 +262,7 @@ STR CSymbols::ScopeLabel(STR name, int what, int invar)		// what flag: 0x01=clas
 //--------------------------------------------------------
 // Find label giving a scope (1: add scope, 0: don't add, 2: don't check class, 3: SUPER class provided, 5: no inheritance)
 //--------------------------------------------------------
-CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
+CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass, CAVLnode** ppNode)
 {
 	STR s=NULL;
 	STR s1=NULL;
@@ -349,6 +349,7 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 		if(clname2) free(clname2);
 		if(member) free(member);
 		if(pLabel==(CLabel*)0x0001) return NULL;			// protection issues: pretend it wasn't found
+
 		return pLabel;	
 	}
 
@@ -388,7 +389,7 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 
 		if(CurNamespace&&CurNamespace[0])					// look in current namespace, if any
 		{
-			pLabel=SearchNamespace(CurNamespace,s1,s2,s3,s4,Name,Scope,pClass); // try all syntaxes with /nested/name/space
+			pLabel=SearchNamespace(CurNamespace,s1,s2,s3,s4,Name,Scope,pClass,ppNode); // try all syntaxes with /nested/name/space
 		}
 
 		if((!pLabel)&&(pCurSeg))							// if current segment exists
@@ -396,18 +397,18 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 			if(s) s5=strdup(s);								// save for later
 			s=_strcata(s,"#",1);
 			s=_strcata(s,pCurSeg->m_Name,1);				// try all syntaxes with #segment/nested/name/space
-			pLabel=SearchNamespace(s,s1,s2,s3,s4,Name,Scope,pClass);
+			pLabel=SearchNamespace(s,s1,s2,s3,s4,Name,Scope,pClass,ppNode);
 			if((!pLabel)&&(pCurSeg->m_pDataseg))			// ditto with associated data segment, if any
 			{
 				s=_strcata(s,"#",1);						// #codeseg#dataseg syntax
 				s=_strcata(s,pCurSeg->m_pDataseg->m_Name,1);
-				pLabel=SearchNamespace(s,s1,s2,s3,s4,Name,Scope,pClass);
+				pLabel=SearchNamespace(s,s1,s2,s3,s4,Name,Scope,pClass,ppNode);
 			}
 			if((!pLabel)&&(pCurSeg->m_pDataseg))			// try local dataseg and global segment
 			{
 				s5=_strcata(s5,"#",1);						// #codeseg#dataseg syntax
 				s5=_strcata(s5,pCurSeg->m_pDataseg->m_Name,1);
-				pLabel=SearchNamespace(s5,s1,s2,s3,s4,Name,Scope,pClass);
+				pLabel=SearchNamespace(s5,s1,s2,s3,s4,Name,Scope,pClass,ppNode);
 			}
 			if(s5) free(s5);
 		}
@@ -416,14 +417,14 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 		{
 			for(pChain=g_Symbols.pUsing;pChain&&pChain->m_Name;pChain=pChain->m_pNext)	// search chain of used namespaces
 			{
-				pLabel=SearchNamespace(pChain->m_Name,s1,s2,s3,s4,Name,Scope,pClass);
+				pLabel=SearchNamespace(pChain->m_Name,s1,s2,s3,s4,Name,Scope,pClass,ppNode);
 				if(pLabel) break;								// found
 			}
 		}
 
 		if(!pLabel)											// try withough namespace
 		{
-			pLabel=SearchNamespace(NULL,s1,s2,s3,s4,Name,Scope,pClass);
+			pLabel=SearchNamespace(NULL,s1,s2,s3,s4,Name,Scope,pClass,ppNode);
 		}
 
 		if(s1) free(s1);									// housekeeping
@@ -437,8 +438,11 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 	// No scope specifier (or found above)
 
 	if(!pLabel) pNode=g_Symbols.Labels.find(Name);			// try without decoration
-	if(pNode) pLabel=(CLabel*)pNode->payload;				// get label
-
+	if(pNode)
+	{
+		pLabel=(CLabel*)pNode->payload;						// get label
+		if(ppNode) *ppNode=pNode;
+	}
 	if(pLabel&&pLabel->m_Flags&(LF_REF|LF_SREF))			// ref label
 		m_pLastRef=pLabel;									// remember it (to fix chain)
 
@@ -448,7 +452,7 @@ CLabel* CSymbols::FindLabel(STR Name, int Scope, CClass* pClass)
 //--------------------------------------------------------
 // Search a label within a namespace (private)
 //--------------------------------------------------------
-CLabel* CSymbols::SearchNamespace(STR nspace, STR s1, STR s2, STR s3, STR s4, STR Name, int Scope, CClass* pClass)
+CLabel* CSymbols::SearchNamespace(STR nspace, STR s1, STR s2, STR s3, STR s4, STR Name, int Scope, CClass* pClass, CAVLnode** ppNode)
 {
 	CAVLnode* pNode;
 	CLabel* pLabel=NULL;
@@ -458,7 +462,11 @@ CLabel* CSymbols::SearchNamespace(STR nspace, STR s1, STR s2, STR s3, STR s4, ST
 	{
 		s=_strcata(s4,nspace);
 		pNode=g_Symbols.Labels.find(s);						// try to find it in current namespace
-		if(pNode) return (CLabel*)pNode->payload;			// found: return label
+		if(pNode) 
+		{
+			if(ppNode) *ppNode=pNode;	
+			return (CLabel*)pNode->payload;					// found: return label
+		}
 	}
 
 	if(s3)													// try to find label%macroname%invocation/namespace
@@ -466,7 +474,11 @@ CLabel* CSymbols::SearchNamespace(STR nspace, STR s1, STR s2, STR s3, STR s4, ST
 		if(s) free(s);
 		s=_strcata(s3,nspace);
 		pNode=g_Symbols.Labels.find(s);						// try to find it in current namespace
-		if(pNode) return (CLabel*)pNode->payload;			// found: return label
+		if(pNode) 
+		{
+			if(ppNode) *ppNode=pNode;	
+			return (CLabel*)pNode->payload;					// found: return label
+		}
 	}
 
 	if(s2)													// try to find label@proc/namespace
@@ -474,7 +486,11 @@ CLabel* CSymbols::SearchNamespace(STR nspace, STR s1, STR s2, STR s3, STR s4, ST
 		if(s) free(s);
 		s=_strcata(s2,nspace);
 		pNode=g_Symbols.Labels.find(s);						// try to find it in current namespace
-		if(pNode) return (CLabel*)pNode->payload;			// found: return label
+		if(pNode) 
+		{
+			if(ppNode) *ppNode=pNode;	
+			return (CLabel*)pNode->payload;					// found: return label
+		}
 	}
 
 	if(s2&&(Scope!=5))										// try to find proc param in base class
@@ -491,7 +507,11 @@ CLabel* CSymbols::SearchNamespace(STR nspace, STR s1, STR s2, STR s3, STR s4, ST
 		if(s) free(s);
 		s=_strcata(s1,nspace);
 		pNode=g_Symbols.Labels.find(s);						// try to find it in current namespace
-		if(pNode) return (CLabel*)pNode->payload;			// found: return label
+		if(pNode) 
+		{
+			if(ppNode) *ppNode=pNode;	
+			return (CLabel*)pNode->payload;					// found: return label
+		}
 	}
 
 	if(s1&&(Scope!=5))										// try to find member in class or base classes

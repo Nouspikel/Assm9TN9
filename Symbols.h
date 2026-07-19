@@ -41,7 +41,7 @@ public:
 	void SetPass(int pass);
 	STR NextAnonym();
 	STR PrevAnonym();
-	CLabel* FindLabel(STR Name, int Scope=0, CClass* pClass=NULL);
+	CLabel* FindLabel(STR Name, int Scope=0, CClass* pClass=NULL, CAVLnode** ppNode=NULL);
 	CLabel* FindMember(STR member, STR classname, STR procname=NULL, int flags=LF_PUBLIC);
 	STR ScopeLabel(STR name, int what=0x07, int invar=0);
 	void FixRef();
@@ -61,5 +61,5 @@ protected:
 		STR _strclip(const char* str, const char* end);
 
 private:
-	CLabel* SearchNamespace(STR nspace, STR s1, STR s2, STR s3, STR s4, STR Name, int Scope, CClass* pClass);
+	CLabel* SearchNamespace(STR nspace, STR s1, STR s2, STR s3, STR s4, STR Name, int Scope, CClass* pClass, CAVLnode** ppNode=NULL);
     };

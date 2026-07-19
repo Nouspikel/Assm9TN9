@@ -1,7 +1,6 @@
-***********************
-* Test member procs   *
-***********************
-		INCLUDE	"INIT99.S"
+************************
+* Test PROCW vectors   *
+************************
 		CSEG	"TEST","MYDATA",LOCAL,LOCALDATA
 		PRAGMA ERRORS	1,1
 		JMP	START			skip class code
@@ -9,23 +8,25 @@
 * Define a class
 * --------------
 CL1	CLASS
-MB1	DATA	0
 
-CL1	PROC
-	B	*11	
-	
-T1	TEXT "1234"
-D1	DATA 0
-B1	BYTE 1,2
-	PARAM T1,D1,B1
+M_WREGS	DATA[16]
 
+MP1	PROCW	>83E0	
+	RTWP	
 	ENDP
 
-DESTROY	PROC
-	B	*11
+MP2	PROCW	(M_WREGS)	
+	RTWP	
 	ENDP
 
-PR2	PROCW	>83E0
+	PROCW	*MP3
+	RTWP
+	ENDP
+
+MP3	CTE DATA[2]	{>83E0,MP3.$CODE}
+MP4	CTE DATA[2]	{>83E0,MP4.$CODE}
+
+	PROCW	*MP4
 	RTWP
 	ENDP
 
@@ -34,10 +35,10 @@ PR2	PROCW	>83E0
 * Declare objects
 
 	VAR:
-PTR1 CL1*	0					a pointer
-OB1  CL1	"5678",PTR1,>12		an object
-MPTR DATA	0					a memory pointer
-HEAP DATA[256]	{0}				heap for new objects
+PTR1	CL1*		0			a pointer
+OB1		CL1						an object
+WREGS	DATA[16]	{0}			workspace
+HEAP	DATA[256]	{0}			heap for new objects
 
 * Initialisation 
 * --------------
@@ -66,19 +67,6 @@ START	LWPI	>20BA
 *	MOV	@PTR1,R1
 *	BLWP @PR2:CL1(R1)
 
-* Test memory allocation
-* ----------------------
-	LI	0,>0010			size needed
-	LI	1,MPTR			pointer
-	BLWP @OOMALLOC
-
-	LI	0,>0010			size needed
-	CLR	1				repeat, no pointer
-	BLWP @OOMALLOC
-
-	BLWP	@OOCURATE	gets amount of free space
-	CTE DATA 0
-
 * Destruction		
 * -----------
 *	DELETE pointer		this macro expands as:
@@ -86,21 +74,6 @@ START	LWPI	>20BA
 	BLWP	@OODEL
 	CTE DATA	PTR1		object ptr
 	CTE DATA	$INICLASS:CL1	v-table init data at end of class code
-
-* Test heap defragmentation
-* -------------------------
-	BLWP	@OODEFRAG
-
-* Test memory freeing
-* -------------------
-	LI		1,MPTR
-	BLWP	@OOFREE
-
-	BLWP	@OODEFRAG		defragment again
-
-	BLWP	@OOCURATE		frees orphan slots
-	CTE DATA >0001
-
 
 * Termination		
 * ----------- 
@@ -112,12 +85,29 @@ START	LWPI	>20BA
 	CTE DATA	$INIOBJ_TEST
 
 		BLWP	@0
-		INCLUDE "OONEEDED.S"
-		CEND
 
 
-	PRAGMA SUBTABLE MEMBERS NAME SIZE DIMS(20)
-	PRAGMA	TABLE TYPES NAME SIZE MEMBERS
+P1	PROCW	WREGS
+	RTWP
+	ENDP
+
+PX	PROCW	*P2
+	RTWP
+	ENDP
+
+P3	DATA[2]	{WREGS,P3.$CODE}
+P2	DATA[2]	{WREGS,P2.$CODE}
+
+PX	PROCW	*P3
+	RTWP
+	ENDP
+
+	INCLUDE "OONEEDED.S"
+	CEND
+
+	PRAGMA TABLE PROCS
+	PRAGMA SUBTABLE MEMBERS NAME LONGNAME SIZE DIMS(20)
+	PRAGMA TABLE CLASSES NAME SIZE NMEMBERS MEMBERS
 	PRAGMA TABLE SYMBOLS
 	PRAGMA SUBTABLE MEMBERS NAME VALUE SIZE TYPE
 	PRAGMA TABLE CLASSES NAME MEMBERS

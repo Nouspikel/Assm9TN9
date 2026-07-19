@@ -26,6 +26,26 @@ void CParser::SkipSeps(STR* pLine, STR seps)
 }
 
 //--------------------------------------------------------
+// Skip blanks and eol, updating ptr
+//--------------------------------------------------------
+void CParser::SkipSpaces(STR* pLine)
+{
+	char seps[]=" \t";										// trick to prevent compiler optimization bug in Release version
+
+	SkipSeps(pLine,seps);
+}
+
+//--------------------------------------------------------
+// Skip blanks and eol, updating ptr
+//--------------------------------------------------------
+void CParser::SkipSepsEol(STR* pLine)
+{
+	char seps[]=" \t\n";									// trick to prevent compiler optimization bug in Release version
+
+	SkipSeps(pLine,seps);
+}
+
+//--------------------------------------------------------
 // Skip until separator found, updating ptr
 //--------------------------------------------------------
 void CParser::FindSeps(STR* pLine, STR seps)
@@ -41,8 +61,9 @@ STR CParser::GrabLabel(STR* pLine, STR extra, int noempty)
 	STR Valid = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_$";	// valid label characters
 	STR line=*pLine;										// remember start point
 	STR valid;
+	char blankeol[]=" \t\n"; 
 
-	if(strchr("  \t\n",**pLine))
+	if(strchr(blankeol,**pLine))
 	{
 		if(noempty) return NULL;							// return null ptr
 		else return _strndup(line,0);						// return empty string			
@@ -76,7 +97,7 @@ STR CParser::GrabLabel(STR* pLine, STR extra, int noempty)
 //--------------------------------------------------------
 STR CParser::GrabString(STR* pLine,int quoted)
 {
-	STR delimiter = " \t\n";								// default delimiter is whitespace
+	STR delimiter = "\t \n";								// default delimiter is whitespace
 	STR old;
 
 	if(quoted)
@@ -353,7 +374,7 @@ CValue CParser::EvalExpression(STR* pLine, int digits, int level)
 			return value1;									// stop here
 		case '*':											// mutiplication
 			(*pLine)++;
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			value2=EvalTerm(pLine,digits);
 			if(value2.Flags&VF_REF)
 				g_Log.Error("No math allowed on REF labels",ERR_MISCODE);
@@ -363,7 +384,7 @@ CValue CParser::EvalExpression(STR* pLine, int digits, int level)
 			continue;										// stay at this level		
 		case '/':											// division
 			(*pLine)++;
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			value2=EvalTerm(pLine,digits);
 			if(value2.Flags&VF_REF)
 				g_Log.Error("No math allowed on REF labels",ERR_MISCODE);
@@ -373,7 +394,7 @@ CValue CParser::EvalExpression(STR* pLine, int digits, int level)
 			continue;
 		case '%':											// modulo
 			(*pLine)++;
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			value2=EvalTerm(pLine,digits);
 			if(value2.Flags&VF_REF)
 				g_Log.Error("No math allowed on REF labels",ERR_MISCODE);
@@ -383,7 +404,7 @@ CValue CParser::EvalExpression(STR* pLine, int digits, int level)
 			continue;
 		case '+':											// addition
 			(*pLine)++;
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			value2=EvalExpression(pLine,digits,2);			// eval next term at level 2
 			if(value2.Flags&VF_REF)
 				g_Log.Error("No math allowed on REF labels",ERR_MISCODE);
@@ -395,7 +416,7 @@ CValue CParser::EvalExpression(STR* pLine, int digits, int level)
 			break;
 		case '-':											// substraction
 			(*pLine)++;
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			value2=EvalExpression(pLine,digits,2);
 			if(value2.Flags&VF_REF)
 				g_Log.Error("No math allowed on REF labels",ERR_MISCODE);
@@ -410,7 +431,7 @@ CValue CParser::EvalExpression(STR* pLine, int digits, int level)
 			if(level<3) return value1;
 			if((*pLine)[1]!='>') return value1;				// not a shift
 			(*pLine)+=2;
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			value2=EvalExpression(pLine,digits,3);
 			if(value2.Flags&VF_REF)
 				g_Log.Error("No math allowed on REF labels",ERR_MISCODE);
@@ -424,7 +445,7 @@ CValue CParser::EvalExpression(STR* pLine, int digits, int level)
 			if(level<3) return value1;
 			if((*pLine)[1]!='<') return value1;				// not a shift
 			(*pLine)+=2;
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			value2=EvalExpression(pLine,digits,3);
 			if(value2.Flags&VF_REF)
 				g_Log.Error("No math allowed on REF labels",ERR_MISCODE);
@@ -438,7 +459,7 @@ CValue CParser::EvalExpression(STR* pLine, int digits, int level)
 			if(*(*pLine+1)=='&') return value1;				// && means logical and
 			if(level<4) return value1;
 			(*pLine)++;
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			value2=EvalExpression(pLine,digits,4);
 			if(value2.Flags&VF_REF)
 				g_Log.Error("No math allowed on REF labels",ERR_MISCODE);
@@ -449,7 +470,7 @@ CValue CParser::EvalExpression(STR* pLine, int digits, int level)
 		case '^':											// bitwise xor
 			if(level<5) return value1;
 			(*pLine)++;
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			value2=EvalExpression(pLine,digits,5);
 			if(value2.Flags&VF_REF)
 				g_Log.Error("No math allowed on REF labels",ERR_MISCODE);
@@ -461,7 +482,7 @@ CValue CParser::EvalExpression(STR* pLine, int digits, int level)
 			if(*(*pLine+1)=='|') return value1;				// || means logical or
 			if(level<6) return value1;
 			(*pLine)++;
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			value2=EvalExpression(pLine,digits,6);
 			if(value2.Flags&VF_REF)
 				g_Log.Error("No math allowed on REF labels",ERR_MISCODE);
@@ -483,7 +504,7 @@ CValue CParser::GetNumber(STR* pLine, int digits)
 {
 	CValue val;
 	
-	SkipSeps(pLine," \t");									// skip leading whitespaces
+	SkipSpaces(pLine);									// skip leading whitespaces
 	val=EvalExpression(pLine,digits);						// get value
 
 	if(val.Flags&VF_RELOC)									// make sure it's defined at assembly time
@@ -491,7 +512,7 @@ CValue CParser::GetNumber(STR* pLine, int digits)
 	else if(val.Flags&VF_REF)
 		g_Log.Error("REF or SREF values not allowed here",ERR_ENDLINE);
 		
-	SkipSeps(pLine," \t");									// skip trailing whitespaces
+	SkipSpaces(pLine);									// skip trailing whitespaces
 
 	return val;
 }
@@ -508,19 +529,19 @@ int CParser::EvalCondition(STR* pLine, int level)
 	{
 		invert=1;											// remember for later
 		(*pLine)++;											// skip the !
-		SkipSeps(pLine," \t");								// and any whitespace
+		SkipSpaces(pLine);								// and any whitespace
 	}
 
 	if(**pLine=='(')										// nested clause
 	{
 		(*pLine)++;											// skip the (
-		SkipSeps(pLine," \t");								// and any whitespace
+		SkipSpaces(pLine);								// and any whitespace
 		comp1=EvalCondition(pLine,1);						// recursive call, evaluate a condition
-		SkipSeps(pLine," \t");
+		SkipSpaces(pLine);
 		if(**pLine==')')									// we expect closing )
 		{
 			(*pLine)++;										// skip it
-			SkipSeps(pLine," \t");							// and any whitespace			
+			SkipSpaces(pLine);							// and any whitespace			
 		}
 		else
 			g_Log.Error("Missing ) parenthesis in logical condition",ERR_WARNING);
@@ -528,13 +549,13 @@ int CParser::EvalCondition(STR* pLine, int level)
 	else if(**pLine=='{')									// text comparison
 	{
 		(*pLine)++;											// skip the {
-		SkipSeps(pLine," \t");								// and any whitespace
+		SkipSpaces(pLine);								// and any whitespace
 		comp1=EvalTxtComp(pLine);							// evaluate a text comparison
-		SkipSeps(pLine," \t");
+		SkipSpaces(pLine);
 		if(**pLine=='}')									// we expect closing )
 		{
 			(*pLine)++;										// skip it
-			SkipSeps(pLine," \t");							// and any whitespace			
+			SkipSpaces(pLine);							// and any whitespace			
 		}
 		else
 			g_Log.Error("Missing } brace in text-based comparison",ERR_WARNING);
@@ -546,7 +567,7 @@ int CParser::EvalCondition(STR* pLine, int level)
 
 	while(**pLine)											// loop at this level of evaluation
 	{
-		SkipSeps(pLine," \t");								// skip whitespaces
+		SkipSpaces(pLine);								// skip whitespaces
 		switch(**pLine)										// operator
 		{
 		case '&':											// && logical and
@@ -590,19 +611,19 @@ int CParser::EvalComparison(STR* pLine,int term1)
 		{
 			invert=1;										// remember for later
 			(*pLine)++;										// skip the !
-			SkipSeps(pLine," \t");							// and any whitespace
+			SkipSpaces(pLine);							// and any whitespace
 		}
 
 		if(**pLine=='(')									// nested clause
 		{
 			(*pLine)++;										// skip the (
-			SkipSeps(pLine," \t");							// and any whitespace
+			SkipSpaces(pLine);							// and any whitespace
 			term1=EvalCondition(pLine,1);					// recursive call, evaluate a condition
-			SkipSeps(pLine," \t");
+			SkipSpaces(pLine);
 			if(**pLine==')')								// we expect closing )
 			{
 				(*pLine)++;									// skip it
-				SkipSeps(pLine," \t");						// and any whitespace			
+				SkipSpaces(pLine);						// and any whitespace			
 			}
 			else
 				g_Log.Error("Missing ) parenthesis in logical condition",ERR_WARNING);
@@ -696,7 +717,7 @@ int CParser::EvalComparison(STR* pLine,int term1)
 	}
 	else													// only one term
 	{
-		SkipSeps(pLine," \t");
+		SkipSpaces(pLine);
 		return term1;										// return term as a comparison
 	}
 }
@@ -713,7 +734,7 @@ int CParser::EvalTxtComp(STR* pLine, STR s0)
 	if(s0==NULL)											// string 1 not provided
 	{
 		s1=GetTxtClause(pLine);								// get first string
-		SkipSeps(pLine," \t");
+		SkipSpaces(pLine);
 	}
 
 	if((*pLine)[0]=='<')									// alphabetical comparison operator
@@ -763,7 +784,7 @@ int CParser::EvalTxtComp(STR* pLine, STR s0)
 	{
 		invert=(**pLine=='!');								// remeber if inclusive or exclusive
 		(*pLine)+=2;
-		SkipSeps(pLine," \t");
+		SkipSpaces(pLine);
 		if((**pLine=='A')&&((*pLine)[1]=='$')&&((*pLine)[2]=='$')&&((*pLine)[3]=='M')&&((*pLine)[4]=='.')&&((*pLine)[5]=='$')&&((*pLine)[6]=='_'))	// A$$M.$_setname check if name is part of a collection
 		{
 			(*pLine)+=7;									// skip the initial A$$M.$_
@@ -794,7 +815,7 @@ int CParser::EvalTxtComp(STR* pLine, STR s0)
 	}
 	else													// only one term
 	{
-		SkipSeps(pLine," \t");
+		SkipSpaces(pLine);
 		return s1!=NULL;									// return term as a comparison
 	}
 	if(s2) free(s2);
@@ -811,12 +832,12 @@ int CParser::GetClause(STR* pLine)
 	CValue val;
 	int invert=0;
 
-	SkipSeps(pLine," \t");									// skip leading whitespace
+	SkipSpaces(pLine);									// skip leading whitespace
 	if(**pLine=='!')										// unary inversion ?
 	{														// yes
 		invert=1;											// remember for later
 		(*pLine++);											// skip the ! operator
-		SkipSeps(pLine," \t");								// and whitespace
+		SkipSpaces(pLine);								// and whitespace
 	}
 	val=EvalExpression(pLine,4);							// grab logical clause
 	if(val.Flags&VF_REF)
@@ -826,7 +847,7 @@ int CParser::GetClause(STR* pLine)
 
 	if(invert)
 		val.Value=!val.Value;								// apply logical inversion
-	SkipSeps(pLine," \t\n");								// skip any whitespace
+	SkipSeps(pLine,"\t \n");								// skip any whitespace
 
 	return val.Value;										// return an integer
 }
@@ -845,7 +866,7 @@ STR CParser::GetTxtClause(STR* pLine)
 	int i,first,len=0,cnt;
 	STR Valid = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_$";	// valid label characters
 		
-	SkipSeps(pLine," \t");
+	SkipSpaces(pLine);
 	if(strchr("\"'`",**pLine))								// is there a quote mark ?
 	{
 		return GrabString(pLine,1);							// grab quoted string
@@ -1291,7 +1312,20 @@ CValue CParser::ResolveName(STR* pLine, int digits)
 							val.Flags|=(((CProc*)pLabel)->m_pCodeSeg->m_Number)&VF_SEGMASK;	// substitute code segment number
 						}
 					}
-					return val;
+					return val;								// return a code label, not a constant
+				}
+				else if(strcmp(member,"$CODE")==0)
+				{
+					if(pLabel->m_Flags&LF_PROC)
+					{
+						val.Value=((CProc*)pLabel)->m_Address;	// code address
+						if(((CProc*)pLabel)->m_pCodeSeg->m_Number)	// safety check
+						{
+							val.Flags&=~VF_SEGMASK;					// remove existing segment
+							val.Flags|=(((CProc*)pLabel)->m_pCodeSeg->m_Number)&VF_SEGMASK;	// substitute code segment number
+						}
+						return val;								// return a code label, not a constant
+					}
 				}
 				else if(strcmp(member,"$SEGNB")==0)
 				{
@@ -1351,6 +1385,8 @@ CValue CParser::ResolveName(STR* pLine, int digits)
 						val.Flags|=VF_TYPENAME;				// flag for text variable
 					else if(strcmp(member,"$ALIGN")==0)
 						val.Value=pLabel->m_pType->m_Align;
+					else if(strcmp(member,"$COMPAT")==0)
+						val.Value=pLabel->m_pType->m_Compat;
 					else if(strcmp(member,"$DEMAND")==0)
 						val.Value=pLabel->m_pType->m_Demand;
 					else if(strcmp(member,"$FORBID")==0)

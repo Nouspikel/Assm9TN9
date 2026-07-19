@@ -249,7 +249,7 @@ int CScript::Comp(STR* pLine)
         case 1:												// binary
             for(nbytes=1;(!file1.eof())&&(!file2.eof());nbytes++)
             {
-                b1=file1.get();							    // get byte from file TODO: what about \n ?
+                b1=file1.get();							    // get byte from file
                 b2=file2.get();
                 if(b1==b2) continue;
                 sprintf(msg,"Mismatch at byte %04X: %02X vs %02X",nbytes,b1,b2);           
@@ -459,7 +459,7 @@ void CScript::CheckTags(ifstream* pFile1, ifstream* pFile2, STR tocheck, STR ski
 				}
 				else if(tag2=='P')
 				{
-					while(tag2=='P') // todo
+					while(tag2=='P')
 					{
 						val2=GetValue(pFile2,comp2);			// skip value
 						seg2=GetValue(pFile2,comp2)&0x7F;		// get segment number

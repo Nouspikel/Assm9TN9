@@ -35,7 +35,7 @@ CObjectfile::CObjectfile()
 	m_TagF=1;
 	m_PadRec=0;
 	m_PadChar=' ';
-	m_AddCR=0;
+	m_AddCR=1;
 	m_EndLine=_strdup("\n");
 	m_Compressed=0;
 	m_Numbered=0;

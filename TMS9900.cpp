@@ -107,6 +107,7 @@ int CTMS9900::Assemble(int value,STR* pLine)
 		{
 		case 1:												// 2 global operands
 			val=GetGlobal(pLine);							// get source address
+			FindSeps(pLine,",");							// in case an error occured
 			SkipSeps(pLine,",");							// find the comma
 			if((op==0x8000)||(op==0x9000))					// C and CB only
 				val2=GetGlobal(pLine,0);					// destination address is read-only
@@ -342,13 +343,15 @@ CValue CTMS9900::GetGlobal(STR* pLine, int writing)
 	val=EvalExpression(pLine,4);
 	val.Flags|=VF_SYMBOLIC;									// flag for register indexing
 	if(writing&&(val.Flags&VF_CONST))
-		g_Log.Error("Modifying a constant",ERR_MISCODE,1);
+		g_Log.Error("Modifying a constant",ERR_MISCODE,2);
 	if(**pLine=='(')										// @nnnn(Rx)  otherwise, reg=0
 	{
 		(*pLine)++;											// skip the ( sign
 		reg=GetRegister(pLine)&0x0F;						// grab register number
+		if(reg==0)
+			g_Log.Error("Cannot index with (R0)",ERR_MISCODE,2);
 		if(**pLine!=')')
-			g_Log.Error("Missing ) in @aaaa(Rn) notation",ERR_MISCODE,1);
+			g_Log.Error("Missing ) in @aaaa(Rn) notation",ERR_MISCODE,2);
 		else
 			(*pLine)++;										// skip the )
 		val.Flags|=(reg<<8)&VF_REGMASK;

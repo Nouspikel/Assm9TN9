@@ -7,6 +7,8 @@ public:
 	CValue GetNumber(STR* pLine, int digits=4);
 	virtual CValue ResolveName(STR* pLine, int digits=4);
 	void SkipSeps(STR* pLine, STR seps);
+	void SkipSepsEol(STR* pLine);
+	void SkipSpaces(STR* pLine);
 	void FindSeps(STR* pLine, STR seps);
 	STR GrabLabel(STR* pLine, STR extra=NULL, int noempty=0);
 	STR GrabString(STR* pLine, int quoted=1);
