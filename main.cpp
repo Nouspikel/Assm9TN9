@@ -32,13 +32,13 @@ CListfile g_List;				// Output list file
 //--------------------------------------------------------
 main(int argc, char* argv[])
 {
-		g_Log.Open("Errors.log");								// open default log file
+	int errs;
 
 		
-// Simulate command line for debug purposes
+/*/ Simulate command line for debug purposes
 // ----------------------------------------
-	char s0[]="usbhost.s";
-	char s1[]="usbhost.o";
+	char s0[]="testlinker.s";
+	char s1[]="testlinker.o";
 	char s2[]="Page3.spt";
 	char s3[]="-l";
 	char s4[]="Memory.o";
@@ -53,9 +53,11 @@ main(int argc, char* argv[])
 	//argv[6]=s6;
 
 	argc=2;
-//
+/*/
 
-if(argc<2)												// called from debugger
+	g_Log.Open("Errors.log");								// open default log file
+
+	if(argc<2)												// called from debugger
 	{
 		cout << "Syntax: assm9tn9.exe sourcefile outputfile (logfile) (listfile)";
 		cout << "Or: assm9tn9.exe -s scriptfile";
@@ -78,7 +80,7 @@ if(argc<2)												// called from debugger
 	{			
 		CScript Script(argv[2]);							// open script file
 		Script.Run();										// execute
-		cout << "Done with script";
+		cout << "Done with script\n";
 		return 0;											// done
 	}
 
@@ -107,14 +109,15 @@ if(argc<2)												// called from debugger
 	g_Engine.Parse(NULL,argv[1]);							// do pass 2
 	g_Output.Footer();										// output symbol table and final line
 	g_Output.Close();										// done
+	errs=g_Log.Report();									// report # of errors
 
     if(argc>3)
 	{
 		g_Log.Open("Errors.log",1);							// back to default log file in append mode
 	}
-	cout << "Done with assembly";
+	cout << "Done with assembly\n";
 
-	return 0;
+	return errs;
 }
 
 // TODO: VSBW   DATA WREG2,VSBW1   Warning: Incompatible data types, cannot initialize when BYTE[32] instead of DATA[16]. Not when called from Bug99 !

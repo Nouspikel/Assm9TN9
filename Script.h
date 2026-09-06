@@ -13,7 +13,7 @@ class CScript : public CParser
         CScript();                                              // default constructor
         CScript(STR filename);                                  // constructor with filename
         int Open(STR filename);                                 // open the file
-        void Run();                                             // parse and execute script commands
+        int Run();                                             // parse and execute script commands
         int Assm(STR* pLine);                                   // assemble a file
         int Comp(STR* pLine);                                   // compare 2 files
         int Cmd(STR* pLine);                                    // execute a command line

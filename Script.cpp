@@ -63,14 +63,15 @@ int CScript::Open(STR filename)
 //----------------------------------------------------------------------------------
 // Parse and execute script commands
 //----------------------------------------------------------------------------------
-void CScript::Run()
+int CScript::Run()
 {
     STR cmd=NULL;
 
     char line[1001];
 	STR pLine;
+	int res=0;
              
-	if(!m_File) return;										// safety check
+	if(!m_File) return 0;										// safety check
 
 	while(!m_File.eof())
 	{
@@ -85,7 +86,7 @@ void CScript::Run()
 			cmd=GrabLabel(&pLine);								// get command
 			if((!cmd)||(!cmd[0]))continue;                      // empty line
 
-			if(strcmp(cmd,"ASSM")==0) Assm(&pLine);
+			if(strcmp(cmd,"ASSM")==0) res=Assm(&pLine);
 			else if(strcmp(cmd,"COMP")==0) Comp(&pLine);
 			else if(strcmp(cmd,"CMD")==0) Cmd(&pLine);
 			else
@@ -98,11 +99,10 @@ void CScript::Run()
 		catch(int level)										// catch script error, not caught by assembler
 		{
 			if(level<7) continue;								// only ERR_FATAL aborts script
-			return;
+			return -1;
 		}
 	}
-
-
+	return res;
 }                                                  
 
 //----------------------------------------------------------------------------------
@@ -115,6 +115,7 @@ int CScript::Assm(STR* pLine)
     STR logfile=NULL;
     STR listfile=NULL;
     STR temp=NULL;
+	int errs;
 
     if(**pLine) source=GrabString(pLine);					// get filenames
     if(**pLine) SkipSeps(pLine,", \t");
@@ -157,7 +158,7 @@ int CScript::Assm(STR* pLine)
 	g_Engine.Parse(NULL,source);							// do pass 2
 	g_Output.Footer();										// output symbol table and final line
 	g_Output.Close();										// done
-	g_Log.Report();											// report # of errors
+	errs=g_Log.Report();									// report # of errors
 
     if(source) free(source);								// housekeeping
     if(object) free(object);
@@ -168,7 +169,7 @@ int CScript::Assm(STR* pLine)
 		g_Log.Open("Errors.log",1);							// back to default log file in append mode
 	}
 
-    return 0;
+    return errs;
 }
 
 //----------------------------------------------------------------------------------

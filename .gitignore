@@ -8,6 +8,8 @@ Backup*
 *.log
 *.log2
 *.exe
-Assm99.ncb2
+*.ncb2
+*.ncb
+*.mdp
 
 

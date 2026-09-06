@@ -3,7 +3,7 @@ class CLogfile
 protected:
 	ofstream m_File;										// file object
 public:
-	void Report();
+	int Report();
 	int m_ErrMax;
 	int m_ErrCount;
 	int m_WarnCount;

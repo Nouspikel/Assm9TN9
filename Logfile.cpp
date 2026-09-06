@@ -153,7 +153,7 @@ void CLogfile::Comment(STR message)
 //--------------------------------------------------------
 // Final reports
 //--------------------------------------------------------
-void CLogfile::Report()
+int CLogfile::Report()
 {
 	char buffer[80];
 
@@ -163,4 +163,6 @@ void CLogfile::Report()
 	cout << buffer << "\n";
 
 	m_File.write("(c) 2025 Thierry Nouspikel\n",27);
+
+	return m_ErrCount;
 }

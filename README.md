@@ -25,7 +25,7 @@ Download the zip file, which contains the following:
 - assm9tn9.exe sourcefile objectfile logfile listfile  
 - assm9tn9.exe -s scriptfile  
 
-See manual for detailed commands: "Assm9TN9 user manual.docx.docx". Also available at: https://nouspikel.com/titechpages.htm  
+See manual for detailed commands: "Assm9TN9 user manual.docx". Also available at: https://nouspikel.com/titechpages.htm  
 
 ## License
 
